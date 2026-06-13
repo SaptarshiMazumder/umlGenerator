@@ -1,0 +1,14 @@
+{
+  "permissions": {
+    "allow": [
+      "Skill(claude-api)",
+      "Skill(claude-api:*)",
+      "PowerShell(node \"c:\\\\tmp\\\\parser-check.mjs\" 2>&1)",
+      "PowerShell(node \"c:\\\\tmp\\\\mock-openai.mjs\")",
+      "PowerShell(cd \"c:\\\\Users\\\\sapma\\\\OneDrive\\\\Desktop\\\\Projects\\\\umlGenerator\"; $env:LLM_PROVIDER='openai'; $env:OPENAI_API_KEY='test-key'; $env:OPENAI_BASE_URL='http://localhost:8731/v1'; node dist/index.js --root src --verbose \"explain what this project does\" 2>&1)",
+      "PowerShell(node \"c:\\\\tmp\\\\schema-size.mjs\" 2>&1)",
+      "PowerShell(node \"c:\\\\tmp\\\\mock-openai-uml.mjs\")",
+      "PowerShell(cd \"c:\\\\Users\\\\sapma\\\\OneDrive\\\\Desktop\\\\Projects\\\\umlGenerator\"; $env:LLM_PROVIDER='openai'; $env:OPENAI_API_KEY='test'; $env:OPENAI_BASE_URL='http://localhost:8731/v1'; node dist/index.js --root src --out c:\\\\tmp\\\\diagram.puml \"class diagram of the orchestrator\" 2>&1; Write-Output \"----- diagram.puml -----\"; Get-Content c:\\\\tmp\\\\diagram.puml)"
+    ]
+  }
+}

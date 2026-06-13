@@ -1,0 +1,29 @@
+{
+  "name": "bedrock-code-orchestrator",
+  "version": "0.1.0",
+  "description": "Agentic orchestrator that uses Amazon Bedrock (Claude) to iteratively request codebase files and accomplish a task.",
+  "type": "module",
+  "bin": {
+    "bco": "dist/index.js"
+  },
+  "scripts": {
+    "build": "tsc",
+    "start": "node dist/index.js",
+    "dev": "tsx src/index.ts",
+    "typecheck": "tsc --noEmit"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "dependencies": {
+    "@aws-sdk/client-bedrock-runtime": "^3.658.0",
+    "commander": "^12.1.0",
+    "dotenv": "^16.4.5",
+    "typescript": "^5.6.0",
+    "zod": "^3.23.8"
+  },
+  "devDependencies": {
+    "@types/node": "^20.14.0",
+    "tsx": "^4.19.0"
+  }
+}

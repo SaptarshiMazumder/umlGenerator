@@ -1,0 +1,48 @@
+@startuml
+package "Image Generation" {
+    class ImageGenerationService {
+        +submit()
+        +status()
+        +list_images()
+        +serve_image()
+    }
+    class ImageGenAgent {
+        +create_and_run()
+    }
+    class PromptGenerator {
+        +generate_scenario()
+    }
+    class Review {
+        +review()
+        +review_character()
+    }
+    class Runner {
+        +submit_and_fetch()
+    }
+}
+
+package "Microservices" {
+    class ImageGenerationHandler {
+        +handler()
+    }
+    class DualLoraZTurboUpscaleHandler {
+        +handler()
+    }
+    class LoraZTurboUpscaleHandler {
+        +handler()
+    }
+    class ZTurboHandler {
+        +handler()
+    }
+}
+
+ImageGenerationService --> ImageGenAgent : uses
+ImageGenAgent --> PromptGenerator : generates prompts
+ImageGenAgent --> Review : reviews images
+ImageGenAgent --> Runner : submits jobs
+ImageGenerationService --> ImageGenerationHandler : handles requests
+ImageGenerationHandler --> ImageGenAgent : invokes
+ImageGenerationHandler --> Review : reviews images
+ImageGenerationHandler --> Runner : submits jobs
+
+@enduml
