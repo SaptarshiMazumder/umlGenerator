@@ -9,11 +9,6 @@ export interface FailedFile {
   readonly error: string;
 }
 
-/**
- * PromptComposer — pure construction of the prompt text exchanged with the
- * model. No I/O, no parsing. It owns the wording of the JSON protocol and the
- * formatting of file payloads, repair nudges, and dedupe notes.
- */
 export class PromptComposer {
   systemPrompt(maxFilesPerRequest: number): string {
     return [
@@ -94,7 +89,6 @@ export class PromptComposer {
     ].join('\n\n');
   }
 
-  /** Built when some requested paths could not be read or were duplicates. */
   problemsMessage(failed: readonly FailedFile[], alreadyProvided: readonly string[]): string {
     const lines: string[] = [];
     if (failed.length > 0) {
@@ -110,7 +104,6 @@ export class PromptComposer {
     return lines.join('\n');
   }
 
-  /** Built when the model's previous reply was not valid protocol JSON. */
   repairMessage(parseError: string): string {
     return [
       `Your previous reply was invalid: ${parseError}`,

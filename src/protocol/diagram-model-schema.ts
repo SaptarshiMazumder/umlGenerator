@@ -1,11 +1,5 @@
 import { z } from 'zod';
 
-/**
- * Zod schema for the DiagramModel the model must emit. Owning this here (not in
- * domain) keeps the domain types dependency-free. Strict validation means a
- * malformed diagram triggers the orchestrator's repair turn instead of
- * producing a broken render.
- */
 const classNodeKindSchema = z.enum(['class', 'interface', 'abstract', 'enum']);
 
 const relationshipKindSchema = z.enum([

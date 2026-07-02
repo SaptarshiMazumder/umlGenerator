@@ -25,14 +25,6 @@ export interface TaskOrchestratorOptions {
 
 const MAX_CONSECUTIVE_PARSE_FAILURES = 3;
 
-/**
- * TaskOrchestrator — drives the request-files / answer loop.
- *
- * It orchestrates the collaborators (model, reader, composer, parser,
- * accumulator) and owns the loop's safety invariants: iteration cap, parse
- * repair with its own cap, path dedupe, and budget enforcement. It reaches
- * into no infrastructure directly — only through injected abstractions.
- */
 export class TaskOrchestrator {
   constructor(
     private readonly model: LanguageModelClient,
@@ -44,20 +36,16 @@ export class TaskOrchestrator {
     private readonly reportProgress: ProgressReporter,
   ) {}
 
-  /** Runs the loop against the prepared schema and returns the diagram model. */
   async run(schema: string): Promise<DiagramModel> {
     const system = this.composer.systemPrompt(this.options.maxFilesPerRequest);
     const messages: ConversationMessage[] = [
       userMessage(this.composer.initialUserMessage(schema, this.options.task)),
     ];
-
     let consecutiveParseFailures = 0;
-
     for (let iteration = 1; iteration <= this.options.maxIterations; iteration++) {
       this.reportProgress(`Iteration ${iteration}/${this.options.maxIterations}: asking the model…`);
       const raw = await this.model.complete(system, messages);
       messages.push(assistantMessage(raw));
-
       const parsed = this.parser.parse(raw);
       if (!parsed.ok) {
         consecutiveParseFailures++;
@@ -71,7 +59,6 @@ export class TaskOrchestrator {
         continue;
       }
       consecutiveParseFailures = 0;
-
       if (isAnswerAction(parsed.action)) {
         const { nodes, relationships } = parsed.action.diagram;
         this.reportProgress(
@@ -79,25 +66,20 @@ export class TaskOrchestrator {
         );
         return parsed.action.diagram;
       }
-
       const followUp = await this.handleFileRequest(parsed.action);
       messages.push(userMessage(followUp));
     }
-
     throw new Error(
       `Reached the ${this.options.maxIterations}-iteration limit without a final answer.`,
     );
   }
 
-  /** Reads the requested files (with dedupe + budget) and builds the reply. */
   private async handleFileRequest(action: RequestFilesAction): Promise<string> {
     const requested = action.files.slice(0, this.options.maxFilesPerRequest);
     this.reportProgress(`  → model requested ${requested.length} file(s): ${requested.join(', ')}`);
-
     const provided: ProvidedFile[] = [];
     const failed: FailedFile[] = [];
     const duplicates: string[] = [];
-
     for (const path of requested) {
       if (this.accumulator.isProvided(path)) {
         duplicates.push(path);
@@ -115,12 +97,10 @@ export class TaskOrchestrator {
       this.accumulator.markProvided(path, read.content.length);
       provided.push({ path, content: read.content, truncated: read.truncated });
     }
-
     this.reportProgress(
       `    provided ${provided.length}, failed ${failed.length}, duplicate ${duplicates.length}` +
         ` (context ~${this.accumulator.usedCharCount} chars)`,
     );
-
     const parts: string[] = [];
     if (provided.length > 0) {
       parts.push(this.composer.fileContentsMessage(provided));
@@ -129,7 +109,6 @@ export class TaskOrchestrator {
       parts.push(this.composer.problemsMessage(failed, duplicates));
     }
     if (parts.length === 0) {
-      // Nothing usable came back at all — nudge the model to proceed.
       parts.push(this.composer.problemsMessage(failed, duplicates));
     }
     return parts.join('\n\n');

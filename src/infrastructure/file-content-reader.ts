@@ -5,17 +5,6 @@ export type FileReadResult =
   | { readonly ok: true; readonly content: string; readonly truncated: boolean }
   | { readonly ok: false; readonly error: string };
 
-/**
- * FileContentReader — safe, root-confined file reads.
- *
- * Dumb infrastructure for I/O only. Its single concern is reading a file
- * given a repository-relative path, while enforcing two invariants:
- *   1. The resolved path must stay inside the configured root (no traversal).
- *   2. Reads are capped at maxFileBytes (oversized files are truncated, flagged).
- *
- * Failures are returned as values (not thrown) so the orchestrator can feed a
- * readable error back to the model instead of crashing the loop.
- */
 export class FileContentReader {
   private readonly rootPath: string;
   private readonly maxFileBytes: number;
@@ -30,7 +19,6 @@ export class FileContentReader {
     if (resolved === null) {
       return { ok: false, error: 'path escapes the project root and was rejected' };
     }
-
     let stat;
     try {
       stat = await fs.stat(resolved);
@@ -40,7 +28,6 @@ export class FileContentReader {
     if (!stat.isFile()) {
       return { ok: false, error: 'path is not a regular file' };
     }
-
     try {
       const buffer = await fs.readFile(resolved);
       const truncated = buffer.byteLength > this.maxFileBytes;
@@ -51,7 +38,6 @@ export class FileContentReader {
     }
   }
 
-  /** Resolves a repo-relative path, returning null if it escapes the root. */
   private resolveWithinRoot(relativePath: string): string | null {
     const resolved = path.resolve(this.rootPath, relativePath);
     const relative = path.relative(this.rootPath, resolved);

@@ -3,13 +3,6 @@ import type { SymbolOutlineExtractor } from './symbol-outline-extractor.js';
 
 const SUPPORTED_EXTENSIONS = ['.ts', '.tsx', '.mts', '.cts', '.js', '.jsx', '.mjs', '.cjs'];
 
-/**
- * TypeScriptSymbolOutlineExtractor — extracts top-level declarations from
- * TS/JS files using the TypeScript compiler API (pure JS, no native deps).
- *
- * Single concern: turn source text into a list of symbol descriptors. It does
- * no I/O — the caller supplies the file content.
- */
 export class TypeScriptSymbolOutlineExtractor implements SymbolOutlineExtractor {
   supports(relativePath: string): boolean {
     const lower = relativePath.toLowerCase();
@@ -21,9 +14,8 @@ export class TypeScriptSymbolOutlineExtractor implements SymbolOutlineExtractor 
       relativePath,
       content,
       ts.ScriptTarget.Latest,
-      /* setParentNodes */ false,
+       false,
     );
-
     const symbols: string[] = [];
     for (const statement of source.statements) {
       const descriptor = this.describeStatement(statement);

@@ -13,13 +13,6 @@ export interface BedrockModelClientOptions {
   readonly maxOutputTokens: number;
 }
 
-/**
- * BedrockModelClient — adapts the AWS Bedrock Converse API to the
- * LanguageModelClient port. This is the only file that imports the AWS SDK.
- *
- * Dumb infrastructure: it translates message shapes and makes the call. It
- * holds no orchestration logic and knows nothing about the JSON protocol.
- */
 export class BedrockModelClient implements LanguageModelClient {
   private readonly client: BedrockRuntimeClient;
   private readonly modelId: string;
@@ -41,7 +34,6 @@ export class BedrockModelClient implements LanguageModelClient {
         temperature: 0,
       },
     });
-
     const response = await this.client.send(command);
     return this.extractText(response.output?.message);
   }

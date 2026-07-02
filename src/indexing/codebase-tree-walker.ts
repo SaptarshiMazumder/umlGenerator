@@ -3,14 +3,11 @@ import path from 'node:path';
 import type { CodebaseFileEntry, CodebaseFileLister } from './codebase-file-lister.js';
 
 export interface TreeWalkerOptions {
-  /** Directory names to skip entirely, anywhere in the tree. */
   readonly ignoredDirectories: ReadonlySet<string>;
-  /** Hard cap on the number of files returned, to bound very large repos. */
   readonly maxFiles: number;
 }
 
 const DEFAULT_IGNORED_DIRECTORIES = new Set([
-  // JS/TS
   'node_modules',
   'dist',
   'build',
@@ -20,7 +17,6 @@ const DEFAULT_IGNORED_DIRECTORIES = new Set([
   '.turbo',
   'coverage',
   '.cache',
-  // Python virtual environments & caches
   'venv',
   '.venv',
   'env',
@@ -31,11 +27,9 @@ const DEFAULT_IGNORED_DIRECTORIES = new Set([
   '.pytest_cache',
   '.tox',
   'site-packages',
-  // Other build/dep dirs
   'vendor',
   'target',
   '.gradle',
-  // VCS & editor
   '.git',
   '.hg',
   '.svn',
@@ -43,14 +37,6 @@ const DEFAULT_IGNORED_DIRECTORIES = new Set([
   '.vscode',
 ]);
 
-/**
- * CodebaseTreeWalker — produces the flat list of source files under a root via
- * a filesystem walk with a curated ignore set. This is the fallback lister for
- * folders that are not git repositories.
- *
- * Single concern: filesystem traversal with ignore rules and a file cap. It
- * does not read file contents (the schema builder does that selectively).
- */
 export class CodebaseTreeWalker implements CodebaseFileLister {
   private readonly rootPath: string;
   private readonly options: TreeWalkerOptions;
@@ -72,11 +58,9 @@ export class CodebaseTreeWalker implements CodebaseFileLister {
 
   private async walkDirectory(absoluteDir: string, sink: CodebaseFileEntry[]): Promise<void> {
     if (sink.length >= this.options.maxFiles) return;
-
     const dirents = await fs.readdir(absoluteDir, { withFileTypes: true });
     for (const dirent of dirents) {
       if (sink.length >= this.options.maxFiles) return;
-
       const absolutePath = path.join(absoluteDir, dirent.name);
       if (dirent.isDirectory()) {
         if (this.options.ignoredDirectories.has(dirent.name)) continue;

@@ -3,9 +3,8 @@ import 'dotenv/config';
 import path from 'node:path';
 import { promises as fs } from 'node:fs';
 import { Command } from 'commander';
-
 import { buildApplicationConfig, type ApplicationConfig } from './config/application-config.js';
-import { LanguageModelClientFactory } from './infrastructure/language-model-client-factory.js';
+import { BedrockModelClient } from './infrastructure/bedrock-model-client.js';
 import { FileContentReader } from './infrastructure/file-content-reader.js';
 import { CodebaseFileListerFactory } from './indexing/codebase-file-lister-factory.js';
 import { CodebaseSchemaBuilder } from './indexing/codebase-schema-builder.js';
@@ -17,11 +16,6 @@ import { TaskOrchestrator, type ProgressReporter } from './orchestration/task-or
 import { MermaidRenderer } from './output/mermaid-renderer.js';
 import type { DiagramModel } from './domain/diagram-model.js';
 
-/**
- * CLI entry point. Its only job is HTTP-equivalent boundary work: parse args,
- * build config, wire the object graph, invoke the orchestrator, render output.
- * No business logic lives here.
- */
 async function main(): Promise<void> {
   const program = new Command();
   program
@@ -35,16 +29,12 @@ async function main(): Promise<void> {
     .option('-o, --out <file>', 'write the .mmd here instead of stdout')
     .option('-v, --verbose', 'print per-iteration progress to stderr', false)
     .parse();
-
   const opts = program.opts<{ root: string; out?: string; verbose: boolean }>();
   const task = program.args.join(' ').trim();
   const rootPath = path.resolve(opts.root);
-
   await assertDirectory(rootPath);
-
   const config = buildApplicationConfig({ rootPath, task, verbose: opts.verbose });
   const diagram = await runOrchestration(config);
-
   const mermaid = new MermaidRenderer().render(diagram);
   await emitDiagram(mermaid, opts.out);
 }
@@ -62,7 +52,6 @@ async function runOrchestration(config: ApplicationConfig): Promise<DiagramModel
   const reportProgress: ProgressReporter = config.verbose
     ? (message) => process.stderr.write(`${message}\n`)
     : () => {};
-
   const reader = new FileContentReader(config.rootPath, config.maxFileBytes);
   const { lister, strategy } = await new CodebaseFileListerFactory().create(
     config.rootPath,
@@ -79,10 +68,12 @@ async function runOrchestration(config: ApplicationConfig): Promise<DiagramModel
     [new TypeScriptSymbolOutlineExtractor()],
     config.maxSchemaChars,
   );
-
-  reportProgress(`Using LLM provider: ${config.provider}`);
-  const model = new LanguageModelClientFactory().create(config);
-
+  reportProgress(`Using Bedrock model: ${config.bedrockModelId} (${config.awsRegion})`);
+  const model = new BedrockModelClient({
+    region: config.awsRegion,
+    modelId: config.bedrockModelId,
+    maxOutputTokens: config.maxOutputTokens,
+  });
   const orchestrator = new TaskOrchestrator(
     model,
     reader,
@@ -96,10 +87,8 @@ async function runOrchestration(config: ApplicationConfig): Promise<DiagramModel
     },
     reportProgress,
   );
-
   reportProgress(`Indexing codebase at ${config.rootPath} …`);
   const schema = await schemaBuilder.build();
-
   return orchestrator.run(schema);
 }
 
