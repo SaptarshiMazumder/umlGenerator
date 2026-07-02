@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import type { OrchestratorAction } from '../domain/orchestrator-action.js';
+import { diagramModelSchema } from './diagram-model-schema.js';
 
 export type ParseResult =
   | { readonly ok: true; readonly action: OrchestratorAction }
@@ -13,7 +14,7 @@ const requestFilesSchema = z.object({
 
 const answerSchema = z.object({
   action: z.literal('answer'),
-  answer: z.string().min(1),
+  diagram: diagramModelSchema,
 });
 
 const actionSchema = z.discriminatedUnion('action', [requestFilesSchema, answerSchema]);

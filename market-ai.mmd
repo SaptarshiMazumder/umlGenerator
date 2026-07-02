@@ -1,0 +1,51 @@
+%% Indexing Module Class Diagram
+classDiagram
+class CodebaseFileListerFactory
+CodebaseFileListerFactory : + create(rootPath string, maxFiles number) Promise FileListerSelection
+class FileListerSelection
+<<interface>> FileListerSelection
+FileListerSelection : readonly lister CodebaseFileLister
+FileListerSelection : readonly strategy git / walk
+class CodebaseFileLister
+<<interface>> CodebaseFileLister
+CodebaseFileLister : + list() Promise~CodebaseFileEntry~
+class CodebaseFileEntry
+<<interface>> CodebaseFileEntry
+CodebaseFileEntry : readonly relativePath string
+CodebaseFileEntry : readonly sizeBytes number
+class CodebaseSchemaBuilder
+CodebaseSchemaBuilder : - fileLister CodebaseFileLister
+CodebaseSchemaBuilder : - reader FileContentReader
+CodebaseSchemaBuilder : - extractors readonly SymbolOutlineExtractor
+CodebaseSchemaBuilder : - maxChars number
+CodebaseSchemaBuilder : + build() Promise~string~
+class SchemaTooLargeError
+SchemaTooLargeError : + constructor(fileCount number, pathsChars number, maxChars number)
+class CodebaseTreeWalker
+CodebaseTreeWalker : - rootPath string
+CodebaseTreeWalker : - options TreeWalkerOptions
+CodebaseTreeWalker : + list() Promise~CodebaseFileEntry~
+class TreeWalkerOptions
+<<interface>> TreeWalkerOptions
+TreeWalkerOptions : readonly ignoredDirectories ReadonlySet~string~
+TreeWalkerOptions : readonly maxFiles number
+class GitTrackedFileLister
+GitTrackedFileLister : - rootPath string
+GitTrackedFileLister : - maxFiles number
+GitTrackedFileLister : + list() Promise~CodebaseFileEntry~
+GitTrackedFileLister : static + isGitRepository(rootPath string) Promise~boolean~
+class SymbolOutlineExtractor
+<<interface>> SymbolOutlineExtractor
+SymbolOutlineExtractor : + supports(relativePath string) boolean
+SymbolOutlineExtractor : + extract(relativePath string, content string) string
+class TypeScriptSymbolOutlineExtractor
+TypeScriptSymbolOutlineExtractor : + supports(relativePath string) boolean
+TypeScriptSymbolOutlineExtractor : + extract(relativePath string, content string) string
+CodebaseFileListerFactory ..> CodebaseFileLister : creates
+CodebaseFileListerFactory ..> GitTrackedFileLister : uses
+CodebaseFileListerFactory ..> CodebaseTreeWalker : uses
+CodebaseSchemaBuilder ..> CodebaseFileLister : depends on
+CodebaseSchemaBuilder ..> SymbolOutlineExtractor : uses
+CodebaseTreeWalker ..> CodebaseFileEntry : produces
+GitTrackedFileLister ..> CodebaseFileEntry : produces
+SymbolOutlineExtractor <|.. TypeScriptSymbolOutlineExtractor

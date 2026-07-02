@@ -14,7 +14,8 @@ import { PromptComposer } from './protocol/prompt-composer.js';
 import { ModelResponseParser } from './protocol/model-response-parser.js';
 import { ContextAccumulator } from './orchestration/context-accumulator.js';
 import { TaskOrchestrator, type ProgressReporter } from './orchestration/task-orchestrator.js';
-import { PlantUmlExtractor } from './output/plant-uml-extractor.js';
+import { MermaidRenderer } from './output/mermaid-renderer.js';
+import type { DiagramModel } from './domain/diagram-model.js';
 
 /**
  * CLI entry point. Its only job is HTTP-equivalent boundary work: parse args,
@@ -26,12 +27,12 @@ async function main(): Promise<void> {
   program
     .name('bco')
     .description(
-      'Generate a PlantUML (UML) diagram of a codebase. An LLM iteratively requests ' +
-        'the files it needs, then emits a .puml document.',
+      'Generate a Mermaid class diagram of a codebase. An LLM iteratively requests ' +
+        'the files it needs and returns a structured model, which is rendered to Mermaid.',
     )
     .argument('<task...>', 'what to diagram, e.g. "a class diagram of the payment module"')
     .option('-r, --root <path>', 'path to the codebase root', process.cwd())
-    .option('-o, --out <file>', 'write the .puml here instead of stdout')
+    .option('-o, --out <file>', 'write the .mmd here instead of stdout')
     .option('-v, --verbose', 'print per-iteration progress to stderr', false)
     .parse();
 
@@ -42,15 +43,10 @@ async function main(): Promise<void> {
   await assertDirectory(rootPath);
 
   const config = buildApplicationConfig({ rootPath, task, verbose: opts.verbose });
-  const answer = await runOrchestration(config);
+  const diagram = await runOrchestration(config);
 
-  const result = new PlantUmlExtractor().extract(answer);
-  if (!result.wellFormed) {
-    process.stderr.write(
-      'Warning: model output had no @startuml/@enduml markers; writing it verbatim.\n',
-    );
-  }
-  await emitDiagram(result.puml, opts.out);
+  const mermaid = new MermaidRenderer().render(diagram);
+  await emitDiagram(mermaid, opts.out);
 }
 
 async function emitDiagram(puml: string, outFile: string | undefined): Promise<void> {
@@ -62,7 +58,7 @@ async function emitDiagram(puml: string, outFile: string | undefined): Promise<v
   }
 }
 
-async function runOrchestration(config: ApplicationConfig): Promise<string> {
+async function runOrchestration(config: ApplicationConfig): Promise<DiagramModel> {
   const reportProgress: ProgressReporter = config.verbose
     ? (message) => process.stderr.write(`${message}\n`)
     : () => {};

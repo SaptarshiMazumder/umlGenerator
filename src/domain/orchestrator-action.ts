@@ -1,3 +1,5 @@
+import type { DiagramModel } from './diagram-model.js';
+
 /**
  * OrchestratorAction — the closed set of actions the model may take each turn.
  *
@@ -15,11 +17,11 @@ export interface RequestFilesAction {
   readonly files: readonly string[];
 }
 
-/** The model has enough context and is delivering the final answer. */
+/** The model has enough context and is delivering the final diagram model. */
 export interface AnswerAction {
   readonly action: 'answer';
-  /** The final response to the user's task. */
-  readonly answer: string;
+  /** The structured diagram (rendered to a concrete format downstream). */
+  readonly diagram: DiagramModel;
 }
 
 export type OrchestratorAction = RequestFilesAction | AnswerAction;

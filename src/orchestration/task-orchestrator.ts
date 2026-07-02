@@ -4,6 +4,7 @@ import {
   type ConversationMessage,
 } from '../domain/conversation-message.js';
 import type { LanguageModelClient } from '../domain/language-model-client.js';
+import type { DiagramModel } from '../domain/diagram-model.js';
 import { isAnswerAction, type RequestFilesAction } from '../domain/orchestrator-action.js';
 import type { FileContentReader } from '../infrastructure/file-content-reader.js';
 import type {
@@ -43,8 +44,8 @@ export class TaskOrchestrator {
     private readonly reportProgress: ProgressReporter,
   ) {}
 
-  /** Runs the loop against the prepared schema and returns the final answer. */
-  async run(schema: string): Promise<string> {
+  /** Runs the loop against the prepared schema and returns the diagram model. */
+  async run(schema: string): Promise<DiagramModel> {
     const system = this.composer.systemPrompt(this.options.maxFilesPerRequest);
     const messages: ConversationMessage[] = [
       userMessage(this.composer.initialUserMessage(schema, this.options.task)),
@@ -72,8 +73,11 @@ export class TaskOrchestrator {
       consecutiveParseFailures = 0;
 
       if (isAnswerAction(parsed.action)) {
-        this.reportProgress('  → model produced the final answer.');
-        return parsed.action.answer;
+        const { nodes, relationships } = parsed.action.diagram;
+        this.reportProgress(
+          `  → model produced the diagram (${nodes.length} nodes, ${relationships.length} relationships).`,
+        );
+        return parsed.action.diagram;
       }
 
       const followUp = await this.handleFileRequest(parsed.action);
