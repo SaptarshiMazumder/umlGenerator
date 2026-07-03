@@ -3,9 +3,9 @@ import 'dotenv/config';
 import path from 'node:path';
 import { Command } from 'commander';
 import { buildApplicationConfig, type RawConfigInputs } from './config/application-config.js';
-import { runOrchestration } from './orchestration/orchestrationRunner.js';
+import { runPipeline } from './app/pipelineRunner.js';
 import { MermaidRenderer } from './output/mermaid-renderer.js';
-import { writeDiagram } from './output/diagramWriter.js';
+import { writeDiagram } from './app/diagramWriter.js';
 
 const DESCRIPTION =
   'Generate a Mermaid class diagram of a codebase. An LLM iteratively requests ' +
@@ -25,7 +25,7 @@ interface CliInputs extends RawConfigInputs {
 async function main(): Promise<void> {
   const cli = parseCommandLine();
   const config = buildApplicationConfig(cli);
-  const diagram = await runOrchestration(config);
+  const diagram = await runPipeline(config);
   const mermaid = new MermaidRenderer().render(diagram);
   await writeDiagram(mermaid, cli.out);
 }

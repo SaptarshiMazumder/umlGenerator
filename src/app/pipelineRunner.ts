@@ -8,14 +8,15 @@ import { CodebaseSchemaBuilder } from '../indexing/codebase-schema-builder.js';
 import { TypeScriptSymbolOutlineExtractor } from '../indexing/typescript-symbol-outline-extractor.js';
 import { PromptComposer } from '../protocol/prompt-composer.js';
 import { ModelResponseParser } from '../protocol/model-response-parser.js';
-import { ContextAccumulator } from './context-accumulator.js';
+import { ContextAccumulator } from '../orchestration/context-accumulator.js';
 import {
   TaskOrchestrator,
   type ProgressReporter,
+  type TaskOrchestratorDeps,
   type TaskOrchestratorOptions,
-} from './task-orchestrator.js';
+} from '../orchestration/task-orchestrator.js';
 
-export async function runOrchestration(config: ApplicationConfig): Promise<DiagramModel> {
+export async function runPipeline(config: ApplicationConfig): Promise<DiagramModel> {
   const reportProgress = createProgressReporter(config.verbose);
   const reader = new FileContentReader(config.rootPath, config.maxFileBytes);
   const schemaBuilder = createSchemaBuilder(config, reader);
@@ -43,13 +44,23 @@ function createOrchestrator(
   reader: FileContentReader,
   reportProgress: ProgressReporter,
 ): TaskOrchestrator {
-  const model = createModelClient(config);
-  const accumulator = new ContextAccumulator(config.maxContextChars);
-  const options = createOrchestratorOptions(config);
-  return new TaskOrchestrator(
-    model, reader, new PromptComposer(), new ModelResponseParser(),
-    accumulator, options, reportProgress,
-  );
+  return new TaskOrchestrator(createOrchestratorDeps(config, reader, reportProgress));
+}
+
+function createOrchestratorDeps(
+  config: ApplicationConfig,
+  reader: FileContentReader,
+  reportProgress: ProgressReporter,
+): TaskOrchestratorDeps {
+  return {
+    model: createModelClient(config),
+    reader,
+    composer: new PromptComposer(),
+    parser: new ModelResponseParser(),
+    accumulator: new ContextAccumulator(config.maxContextChars),
+    options: createOrchestratorOptions(config),
+    reportProgress,
+  };
 }
 
 function createModelClient(config: ApplicationConfig): LanguageModelClient {
