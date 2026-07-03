@@ -35,15 +35,4 @@ export class GitTrackedFileLister implements CodebaseFileLister {
     }
     return entries;
   }
-
-  static async isGitRepository(rootPath: string): Promise<boolean> {
-    try {
-      const { stdout } = await execFileAsync('git', ['rev-parse', '--is-inside-work-tree'], {
-        cwd: rootPath,
-      });
-      return stdout.trim() === 'true';
-    } catch {
-      return false;
-    }
-  }
 }
