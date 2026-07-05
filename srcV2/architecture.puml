@@ -1,0 +1,62 @@
+@startuml architecture
+title srcV2 - how it works (modules colored; each arrow carries its source module's color)
+
+skinparam shadowing false
+skinparam packageStyle rectangle
+skinparam classBackgroundColor #FFFFFF
+skinparam classBorderColor #94A3B8
+hide empty members
+hide circle
+
+package "app" as app #E0E7FF {
+  class main <<function>>
+}
+
+package "config" as config #CCFBF1 {
+  class buildConfig <<function>>
+}
+
+package "codebase" as codebase #DCFCE7 {
+  class SchemaBuilder
+  class FileLister
+  class FileReader
+  class SourceFileOutliner
+}
+
+package "llm" as llm #FFE4E6 {
+  class LlmOrchestrator
+  class MessageTranscript
+  class ContextBudget
+  class FileFetcher
+  class BedrockClient
+  class PromptComposer
+  class ReplyParser
+}
+
+package "diagram" as diagram #FEF3C7 {
+  class MermaidRenderer
+  interface DiagramModel
+}
+
+main -[#4f46e5]-> buildConfig : load config
+main -[#4f46e5]-> SchemaBuilder : build schema
+main -[#4f46e5]-> LlmOrchestrator : generate diagram
+main -[#4f46e5]-> MermaidRenderer : render
+
+SchemaBuilder -[#16a34a]-> FileLister : list files
+SchemaBuilder -[#16a34a]-> FileReader : read files
+SchemaBuilder -[#16a34a]-> SourceFileOutliner : outline symbols
+
+LlmOrchestrator -[#e11d48]-> PromptComposer : build messages
+LlmOrchestrator -[#e11d48]-> BedrockClient : ask model
+LlmOrchestrator -[#e11d48]-> ReplyParser : parse reply
+LlmOrchestrator -[#e11d48]-> MessageTranscript : keep transcript
+LlmOrchestrator -[#e11d48]-> FileFetcher : fetch requested files
+LlmOrchestrator -[#e11d48]-> DiagramModel : produces
+FileFetcher -[#e11d48]-> FileReader : read
+FileFetcher -[#e11d48]-> ContextBudget : track budget
+ReplyParser -[#e11d48]-> DiagramModel : validates
+
+MermaidRenderer -[#d97706]-> DiagramModel : renders
+
+@enduml

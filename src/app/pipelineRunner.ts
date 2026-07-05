@@ -8,13 +8,16 @@ import { CodebaseSchemaBuilder } from '../indexing/codebase-schema-builder.js';
 import { TypeScriptSymbolOutlineExtractor } from '../indexing/typescript-symbol-outline-extractor.js';
 import { PromptComposer } from '../protocol/prompt-composer.js';
 import { ModelResponseParser } from '../protocol/model-response-parser.js';
-import { ContextAccumulator } from '../orchestration/context-accumulator.js';
+import { ContextAccumulator } from '../orchestration/contextAccumulator.js';
+import { ReplyInterpreter } from '../orchestration/services/replyInterpreter.js';
+import { FileGatheringService } from '../orchestration/services/fileGatheringService.js';
+import { ModelReplyProcessor } from '../orchestration/services/modelReplyProcessor.js';
+import type { ProgressReporter } from '../orchestration/progressReporter.js';
 import {
   TaskOrchestrator,
-  type ProgressReporter,
   type TaskOrchestratorDeps,
   type TaskOrchestratorOptions,
-} from '../orchestration/task-orchestrator.js';
+} from '../orchestration/taskOrchestrator.js';
 
 export async function runPipeline(config: ApplicationConfig): Promise<DiagramModel> {
   const reportProgress = createProgressReporter(config.verbose);
@@ -23,7 +26,7 @@ export async function runPipeline(config: ApplicationConfig): Promise<DiagramMod
   const orchestrator = createOrchestrator(config, reader, reportProgress);
   reportProgress(`Indexing codebase at ${config.rootPath} …`);
   const schema = await schemaBuilder.build();
-  return orchestrator.run(schema);
+  return orchestrator.generateDiagramFromCodebaseSchema(schema);
 }
 
 function createProgressReporter(verbose: boolean): ProgressReporter {
@@ -54,13 +57,34 @@ function createOrchestratorDeps(
 ): TaskOrchestratorDeps {
   return {
     model: createModelClient(config),
-    reader,
+    replyProcessor: createReplyProcessor(config, reader, reportProgress),
     composer: new PromptComposer(),
-    parser: new ModelResponseParser(),
-    accumulator: new ContextAccumulator(config.maxContextChars),
     options: createOrchestratorOptions(config),
     reportProgress,
   };
+}
+
+function createReplyProcessor(
+  config: ApplicationConfig,
+  reader: FileContentReader,
+  reportProgress: ProgressReporter,
+): ModelReplyProcessor {
+  return new ModelReplyProcessor({
+    parser: new ModelResponseParser(),
+    interpreter: new ReplyInterpreter(),
+    gatherer: createGatherer(config, reader, reportProgress),
+    composer: new PromptComposer(),
+    reportProgress,
+  });
+}
+
+function createGatherer(
+  config: ApplicationConfig,
+  reader: FileContentReader,
+  reportProgress: ProgressReporter,
+): FileGatheringService {
+  const accumulator = new ContextAccumulator(config.maxContextChars);
+  return new FileGatheringService(reader, accumulator, config.maxFilesPerRequest, reportProgress);
 }
 
 function createModelClient(config: ApplicationConfig): LanguageModelClient {

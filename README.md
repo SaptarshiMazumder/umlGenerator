@@ -136,3 +136,6 @@ codebase ──▶ schema (file tree + symbols) ──▶ LLM
 
 The model client, file listing (git vs. walk), and indexing are all behind
 small interfaces, so each can be swapped without touching the loop.
+
+node dist/index.js --root ../Market-ai --out market-ai.mmd "class diagram of the payment module"
+render.sh payments/stripe "class diagram of the payment module"
