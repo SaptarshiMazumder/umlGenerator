@@ -12,6 +12,7 @@ interface OpenAiRequestBody {
   readonly model: string;
   readonly temperature: number;
   readonly max_tokens: number;
+  readonly response_format: { readonly type: 'json_object' };
   readonly messages: OpenAiChatMessage[];
 }
 
@@ -36,7 +37,13 @@ export class OpenAiClient implements LlmClient {
 
   private buildRequestBody(system: string, messages: readonly ChatMessage[]): OpenAiRequestBody {
     const chatMessages = toChatMessages(system, messages);
-    return { model: this.model, temperature: 0, max_tokens: this.maxOutputTokens, messages: chatMessages };
+    return {
+      model: this.model,
+      temperature: 0,
+      max_tokens: this.maxOutputTokens,
+      response_format: { type: 'json_object' },
+      messages: chatMessages,
+    };
   }
 
   private postOptions(requestBody: OpenAiRequestBody): RequestInit {

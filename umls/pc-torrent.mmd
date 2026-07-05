@@ -1,0 +1,120 @@
+%% PC Rent Server Class Diagram
+classDiagram
+class FastAPI
+FastAPI : + on_event(event str)
+FastAPI : + include_router(router APIRouter)
+class RenderGroup
+RenderGroup : - group_id str
+RenderGroup : - status str
+RenderGroup : - total_frames int
+RenderGroup : - frame_start int
+RenderGroup : - frame_end int
+RenderGroup : - frame_step int
+RenderGroup : - input_filename str
+RenderGroup : - r2_input_key str / None
+RenderGroup : - submitted_at str
+RenderGroup : - completed_at str / None
+RenderGroup : - error str / None
+RenderGroup : - user_id str
+RenderGroup : - source_asset_id str / None
+RenderGroup : - render_overrides_json str / None
+RenderGroup : - scheduling_json str / None
+RenderGroup : - analysis_snapshot_json str / None
+RenderGroup : - analysis_warnings_json str / None
+RenderGroup : + from_row(row dictstr, Any) - RenderGroup
+RenderGroup : + is_terminal() - bool
+RenderGroup : + can_dispatch() - bool
+RenderGroup : + can_cancel() - bool
+RenderGroup : + can_rerender() - bool
+RenderGroup : + needs_upload() - bool
+RenderGroup : + should_check_failover() - bool
+RenderGroup : + has_orphaned_jobs() - bool
+class RenderJob
+RenderJob : - job_id str
+RenderJob : - group_id str
+RenderJob : - machine_id str
+RenderJob : - machine_type str
+RenderJob : - status str
+RenderJob : - frame_start int
+RenderJob : - frame_end int
+RenderJob : - frame_step int
+RenderJob : - rendered_frames int
+RenderJob : - total_frames int
+RenderJob : - attempt int
+RenderJob : - max_retries int
+RenderJob : - submitted_at str
+RenderJob : - last_heartbeat_at str / None
+RenderJob : - input_filename str
+RenderJob : - render_overrides_json str / None
+RenderJob : - chunk_index int / None
+RenderJob : - priority int
+RenderJob : + from_row(row dictstr, Any) - RenderJob
+RenderJob : + is_terminal() - bool
+RenderJob : + is_serverless() - bool
+RenderJob : + remaining_frames() - tupleint, int / None
+RenderJob : + can_retry_same_endpoint() - bool
+RenderJob : + is_complete_by_frames() - bool
+RenderJob : + is_heartbeat_dead(grace_sec float, timeout_sec float) - bool
+RenderJob : + is_stuck_pending(cutoff_iso str) - bool
+class RenderGroupService
+RenderGroupService : + create(payload Any, user dictstr, Any) - dictstr, Any
+RenderGroupService : + confirm_upload(group_id str, payload Any, user dictstr, Any) - dictstr, Any
+RenderGroupService : + delete(group_id str, user dictstr, Any) - dictstr, Any
+RenderGroupService : + cancel(group_id str) - dictstr, Any
+RenderGroupService : + rerender(group_id str, payload Any, user dictstr, Any) - dictstr, Any
+RenderGroupService : + get_status(group_id str) - dictstr, Any
+class ModalApiClient
+ModalApiClient : - _cfg ModalConfig
+ModalApiClient : + dispatch(gpu_type str, job_id str, blend_url str, frame_start int, frame_end int, frame_step int, render_overrides_b64 str) - str
+class ModalConfig
+ModalConfig : - token_id str
+ModalConfig : - token_secret str
+ModalConfig : - app_name str
+ModalConfig : - provisioning_enabled bool
+ModalConfig : - disabled_gpu_types frozensetstr
+ModalConfig : - gpu_vram_gb float
+ModalConfig : - cpu_cores int
+ModalConfig : - ram_gb float
+ModalConfig : - public_backend_url str
+ModalConfig : - workers_per_endpoint int
+ModalConfig : - heartbeat_interval_sec int
+ModalConfig : - monitor_interval_sec int
+ModalConfig : - dispatch_timeout_sec float / None
+ModalConfig : - in_queue_timeout_sec float
+ModalConfig : - in_progress_stale_sec float
+ModalConfig : - endpoint_url_prefix str
+ModalConfig : - workspace str
+ModalConfig : - endpoints tupleModalEndpoint, ...
+ModalConfig : + from_env() - ModalConfig
+ModalConfig : + is_enabled() - bool
+ModalConfig : + endpoint_url(gpu_type str) - str
+class ModalDispatcher
+ModalDispatcher : - _cfg ModalConfig
+ModalDispatcher : - _client ModalApiClient
+ModalDispatcher : - _registrar MachineRegistrar
+ModalDispatcher : + dispatch(job_id str, blend_url str, frame_start int, frame_end int, frame_step int, render_overrides_b64 str, machine_id str) - str
+ModalDispatcher : + dispatch_and_save(job_id str, blend_url str, frame_start int, frame_end int, frame_step int, render_overrides_b64 str, machine_id str) - str
+ModalDispatcher : + cancel(provider_job_id str) - None
+class JobMonitor
+JobMonitor : - _job_id str
+JobMonitor : - _provider_job_id str
+JobMonitor : - _machine_id str
+JobMonitor : - _blend_url str
+JobMonitor : - _render_overrides_b64 str
+JobMonitor : - _group_id str
+JobMonitor : - _cfg ModalConfig
+JobMonitor : + start() - None
+class ModalInstanceRegistry
+ModalInstanceRegistry : - _data dictstr, dict
+ModalInstanceRegistry : - _lock threading.Lock
+ModalInstanceRegistry : + set(job_id str, updates dict) - None
+ModalInstanceRegistry : + remove(job_id str) - None
+ModalInstanceRegistry : + get_all() - listdict
+ModalInstanceRegistry : + append_history(job_id str, entry dict) - None
+FastAPI ..> RenderGroupService : uses
+RenderGroupService ..> RenderGroup : manages
+RenderGroupService ..> RenderJob : manages
+ModalApiClient ..> ModalConfig : uses
+ModalDispatcher ..> ModalApiClient : uses
+JobMonitor ..> ModalConfig : uses
+ModalInstanceRegistry ..> JobMonitor : tracks

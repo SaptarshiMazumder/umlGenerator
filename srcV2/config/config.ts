@@ -4,7 +4,7 @@ const MAX_FILES = 5000;
 const MAX_FILE_BYTES = 131072;
 const MAX_SCHEMA_CHARS = 220000;
 const MAX_CONTEXT_CHARS = 150000;
-const MAX_OUTPUT_TOKENS = 4096;
+const MAX_OUTPUT_TOKENS = 8192;
 
 export interface AppConfig {
   readonly rootPath: string;

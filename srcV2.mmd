@@ -1,0 +1,87 @@
+%% Codebase Structure
+classDiagram
+class FileEntry
+<<interface>> FileEntry
+FileEntry : readonly relativePath string
+FileEntry : readonly sizeBytes number
+class FileLister
+FileLister : - rootPath string
+FileLister : - maxFiles number
+FileLister : + list() Promise~FileEntry~
+class FileReadResult
+<<interface>> FileReadResult
+class FileReader
+FileReader : - rootPath string
+FileReader : - maxFileBytes number
+FileReader : + read(relativePath string) Promise~FileReadResult~
+class SchemaBuilder
+SchemaBuilder : - lister FileLister
+SchemaBuilder : - reader FileReader
+SchemaBuilder : - outliner SourceFileOutliner
+SchemaBuilder : - maxChars number
+SchemaBuilder : + build() Promise~string~
+class SchemaTooLargeError
+class SourceFileOutliner
+SourceFileOutliner : + supports(relativePath string) boolean
+SourceFileOutliner : + outline(relativePath string, content string) string
+class AppConfig
+<<interface>> AppConfig
+AppConfig : readonly rootPath string
+AppConfig : readonly task string
+AppConfig : readonly outFile string / undefined
+AppConfig : readonly verbose boolean
+AppConfig : readonly awsRegion string
+AppConfig : readonly bedrockModelId string
+AppConfig : readonly openAiApiKey string
+AppConfig : readonly openAiModel string
+AppConfig : readonly maxIterations number
+AppConfig : readonly maxFilesPerRequest number
+AppConfig : readonly maxFiles number
+AppConfig : readonly maxFileBytes number
+AppConfig : readonly maxSchemaChars number
+AppConfig : readonly maxContextChars number
+AppConfig : readonly maxOutputTokens number
+class CliInputs
+<<interface>> CliInputs
+CliInputs : readonly rootPath string
+CliInputs : readonly task string
+CliInputs : readonly outFile string / undefined
+CliInputs : readonly verbose boolean
+class DiagramModel
+<<interface>> DiagramModel
+DiagramModel : readonly title? string
+DiagramModel : readonly nodes readonly ClassNode
+DiagramModel : readonly relationships readonly Relationship
+class MermaidRenderer
+MermaidRenderer : + render(model DiagramModel) string
+class BedrockClient
+BedrockClient : - client BedrockRuntimeClient
+BedrockClient : - modelId string
+BedrockClient : - maxOutputTokens number
+BedrockClient : + ask(system string, messages readonly ChatMessage) Promise~string~
+class OpenAiClient
+OpenAiClient : - apiKey string
+OpenAiClient : - model string
+OpenAiClient : - maxOutputTokens number
+OpenAiClient : + ask(system string, messages readonly ChatMessage) Promise~string~
+class LlmOrchestratorOptions
+<<interface>> LlmOrchestratorOptions
+LlmOrchestratorOptions : readonly task string
+LlmOrchestratorOptions : readonly maxIterations number
+LlmOrchestratorOptions : readonly maxFilesPerRequest number
+class LlmOrchestrator
+LlmOrchestrator : - client LlmClient
+LlmOrchestrator : - composer PromptComposer
+LlmOrchestrator : - parser ReplyParser
+LlmOrchestrator : - fileFetcher FileFetcher
+LlmOrchestrator : - options LlmOrchestratorOptions
+LlmOrchestrator : - reportProgress (message string) = void
+LlmOrchestrator : + generateDiagram(schema string) Promise~DiagramModel~
+FileLister *-- FileEntry
+FileReader ..> FileReadResult
+SchemaBuilder ..> FileLister
+SchemaBuilder ..> FileReader
+SchemaBuilder ..> SourceFileOutliner
+SourceFileOutliner ..> FileEntry
+LlmOrchestrator ..> LlmOrchestratorOptions
+LlmOrchestrator ..> DiagramModel
