@@ -12,6 +12,7 @@ export type RelationshipKind =
 
 export interface ClassNode {
   readonly name: string;
+  readonly module: string;
   readonly kind: ClassNodeKind;
   readonly attributes: readonly string[];
   readonly methods: readonly string[];
@@ -32,6 +33,7 @@ export interface DiagramModel {
 
 const classNodeSchema = z.object({
   name: z.string().min(1),
+  module: z.string().default(''),
   kind: z.enum(['class', 'interface', 'abstract', 'enum']).default('class'),
   attributes: z.array(z.string()).default([]),
   methods: z.array(z.string()).default([]),

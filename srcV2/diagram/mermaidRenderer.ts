@@ -22,12 +22,25 @@ const ARROWS: Record<RelationshipKind, (from: string, to: string) => string> = {
   dependency: (from, to) => `${from} ..> ${to}`,
 };
 
+const PALETTE = [
+  'fill:#E0E7FF,stroke:#4f46e5,color:#111',
+  'fill:#DCFCE7,stroke:#16a34a,color:#111',
+  'fill:#FFE4E6,stroke:#e11d48,color:#111',
+  'fill:#FEF3C7,stroke:#d97706,color:#111',
+  'fill:#F3E8FF,stroke:#9333ea,color:#111',
+  'fill:#CCFBF1,stroke:#0d9488,color:#111',
+  'fill:#FFEDD5,stroke:#ea580c,color:#111',
+  'fill:#E2E8F0,stroke:#475569,color:#111',
+];
+
 export class MermaidRenderer {
   public render(model: DiagramModel): string {
     const lines = this.startDiagram(model.title);
-    const identifierByName = this.assignIdentifiers(model.nodes);
-    this.renderNodes(lines, model.nodes, identifierByName);
-    this.renderRelationships(lines, model.relationships, identifierByName);
+    const identifiers = this.assignIdentifiers(model.nodes);
+    this.renderModuleBoxes(lines, model.nodes, identifiers);
+    this.renderClassBodies(lines, model.nodes, identifiers);
+    this.renderModuleColors(lines, model.nodes, identifiers);
+    this.renderRelationships(lines, model.relationships, identifiers);
     return lines.join('\n');
   }
 
@@ -52,28 +65,45 @@ export class MermaidRenderer {
     return byName;
   }
 
-  private renderNodes(lines: string[], nodes: readonly ClassNode[], identifierByName: Map<string, string>): void {
-    for (const node of nodes) {
-      const classLines = this.renderClass(node, identifierByName);
-      lines.push(...classLines);
+  private renderModuleBoxes(lines: string[], nodes: readonly ClassNode[], identifiers: Map<string, string>): void {
+    const byModule = groupByModule(nodes);
+    for (const [moduleName, moduleNodes] of byModule) {
+      this.renderNamespace(lines, moduleName, moduleNodes, identifiers);
     }
   }
 
-  private renderClass(node: ClassNode, identifierByName: Map<string, string>): string[] {
-    const identifier = identifierByName.get(node.name)!;
-    const declaration = this.classDeclaration(node, identifier);
-    const lines = [declaration];
-    const annotation = ANNOTATIONS[node.kind];
-    if (annotation) {
-      lines.push(`${annotation} ${identifier}`);
+  private renderNamespace(
+    lines: string[],
+    moduleName: string,
+    moduleNodes: ClassNode[],
+    identifiers: Map<string, string>,
+  ): void {
+    lines.push(`namespace ${sanitizeIdentifier(moduleName)} {`);
+    for (const node of moduleNodes) {
+      const identifier = identifiers.get(node.name)!;
+      lines.push(`  ${this.classDeclaration(node, identifier)}`);
     }
-    this.appendMembers(lines, node, identifier);
-    return lines;
+    lines.push('}');
   }
 
   private classDeclaration(node: ClassNode, identifier: string): string {
     const label = identifier === node.name ? '' : `["${sanitizeLabel(node.name)}"]`;
     return `class ${identifier}${label}`;
+  }
+
+  private renderClassBodies(lines: string[], nodes: readonly ClassNode[], identifiers: Map<string, string>): void {
+    for (const node of nodes) {
+      const identifier = identifiers.get(node.name)!;
+      this.appendClassBody(lines, node, identifier);
+    }
+  }
+
+  private appendClassBody(lines: string[], node: ClassNode, identifier: string): void {
+    const annotation = ANNOTATIONS[node.kind];
+    if (annotation) {
+      lines.push(`${annotation} ${identifier}`);
+    }
+    this.appendMembers(lines, node, identifier);
   }
 
   private appendMembers(lines: string[], node: ClassNode, identifier: string): void {
@@ -93,23 +123,43 @@ export class MermaidRenderer {
     }
   }
 
+  private renderModuleColors(lines: string[], nodes: readonly ClassNode[], identifiers: Map<string, string>): void {
+    const styleByModule = this.declareModuleStyles(lines, nodes);
+    for (const node of nodes) {
+      const identifier = identifiers.get(node.name)!;
+      const style = styleByModule.get(moduleOf(node))!;
+      lines.push(`class ${identifier}:::${style}`);
+    }
+  }
+
+  private declareModuleStyles(lines: string[], nodes: readonly ClassNode[]): Map<string, string> {
+    const styleByModule = new Map<string, string>();
+    for (const moduleName of distinctModules(nodes)) {
+      const styleName = `m${styleByModule.size}`;
+      const palette = PALETTE[styleByModule.size % PALETTE.length];
+      lines.push(`classDef ${styleName} ${palette}`);
+      styleByModule.set(moduleName, styleName);
+    }
+    return styleByModule;
+  }
+
   private renderRelationships(
     lines: string[],
     relationships: readonly Relationship[],
-    identifierByName: Map<string, string>,
+    identifiers: Map<string, string>,
   ): void {
     for (const relationship of relationships) {
-      this.appendRelationship(lines, relationship, identifierByName);
+      this.appendRelationship(lines, relationship, identifiers);
     }
   }
 
   private appendRelationship(
     lines: string[],
     relationship: Relationship,
-    identifierByName: Map<string, string>,
+    identifiers: Map<string, string>,
   ): void {
-    const from = identifierByName.get(relationship.from);
-    const to = identifierByName.get(relationship.to);
+    const from = identifiers.get(relationship.from);
+    const to = identifiers.get(relationship.to);
     if (!from || !to) {
       return;
     }
@@ -117,6 +167,26 @@ export class MermaidRenderer {
     const arrow = ARROWS[relationship.kind](from, to);
     lines.push(`${arrow}${label}`);
   }
+}
+
+function groupByModule(nodes: readonly ClassNode[]): Map<string, ClassNode[]> {
+  const byModule = new Map<string, ClassNode[]>();
+  for (const node of nodes) {
+    const key = moduleOf(node);
+    const group = byModule.get(key) ?? [];
+    group.push(node);
+    byModule.set(key, group);
+  }
+  return byModule;
+}
+
+function distinctModules(nodes: readonly ClassNode[]): string[] {
+  const grouped = groupByModule(nodes);
+  return [...grouped.keys()];
+}
+
+function moduleOf(node: ClassNode): string {
+  return node.module || 'ungrouped';
 }
 
 function uniqueIdentifier(name: string, used: Set<string>): string {

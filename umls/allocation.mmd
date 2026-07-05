@@ -1,0 +1,63 @@
+%% Allocation Module Class Diagram
+classDiagram
+class AllocationDispatcher
+AllocationDispatcher : - registry FleetRegistry
+AllocationDispatcher : + dispatch_one(task PlannedTask, context DispatchContext, job_id str) DispatchResult
+class AllocationFacade
+AllocationFacade : - planning AllocationPlanningService
+AllocationFacade : - pending_repo AllocationPendingQueueRepository
+AllocationFacade : - dispatch_repo AllocationDispatchQueueRepository
+AllocationFacade : - job_repo JobRepository
+AllocationFacade : - group_repo RenderGroupRepository
+AllocationFacade : - snapshot_cache FleetAvailabilitySnapshotCache
+AllocationFacade : - config_repo RenderConfigRepository
+AllocationFacade : + submit_initial(group_id str, tier str / None, frame_start int, frame_end int, frame_step int, total_frames int, engine str / None, heaviness dict / None, machine_ids liststr / None, dispatch_context DispatchContext) None
+AllocationFacade : + park_retry(chunk_request AllocationChunkRequest, tier str / None, dispatch_context DispatchContext) None
+AllocationFacade : + drain_for_group(group_id str) int
+AllocationFacade : + list_pending_for_group(group_id str) listAllocationPendingItem
+AllocationFacade : + admin_get_config() dict
+AllocationFacade : + admin_put_config(d dict) None
+AllocationFacade : + list_available_machines() FleetAvailabilitySnapshot
+AllocationFacade : + cost_estimate_for_group(group_id str) GroupCostEstimate
+AllocationFacade : + cost_estimate_for_dry_run(frame_start int, frame_end int, frame_step int, total_frames int, engine str / None = None, heaviness dict / None = None, priority int = 1) GroupCostEstimate
+AllocationFacade : + get_queue_depth() dict
+class AllocationCostEstimationConfig
+AllocationCostEstimationConfig : - cost_estimator_enabled bool
+AllocationCostEstimationConfig : - provider_name str
+AllocationCostEstimationConfig : - model str
+AllocationCostEstimationConfig : - safety_multiplier float
+AllocationCostEstimationConfig : + defaults() AllocationCostEstimationConfig
+AllocationCostEstimationConfig : + from_dict(d dictstr, Any) AllocationCostEstimationConfig
+class AllocationCostEstimationConfigRepository
+AllocationCostEstimationConfigRepository : + get() AllocationCostEstimationConfig
+class AllocationDispatchQueueRepository
+AllocationDispatchQueueRepository : + enqueue(group_id str, item AllocationQueueItem) None
+AllocationDispatchQueueRepository : + dequeue(group_id str) AllocationQueueItem / None
+AllocationDispatchQueueRepository : + count_by_priority_and_fleet() dictstr, dictstr, dictstr, int
+AllocationDispatchQueueRepository : + drain(group_id str) int
+class AllocationPendingQueueRepository
+AllocationPendingQueueRepository : + enqueue(item AllocationPendingItem) None
+AllocationPendingQueueRepository : + delete_for_group(group_id str) int
+AllocationPendingQueueRepository : + list_for_group(group_id str) listAllocationPendingItem
+class AllocationPlanner
+AllocationPlanner : - registry FleetRegistry
+AllocationPlanner : - validators tupleAllocationTargetValidator, ...
+AllocationPlanner : + plan_initial(frame_start int, frame_end int, frame_step int, total_frames int, resources AvailableResources, weights AllocationWeights, startup_buffer_sec StartupBufferConfig, vram_fleet_boost VramFleetBoostConfig, engine str / None = None, heaviness dict / None = None) listPlannedTask
+AllocationPlanner : + plan_retry(chunk_request AllocationChunkRequest, resources AvailableResources, weights AllocationWeights, startup_buffer_sec StartupBufferConfig, vram_fleet_boost VramFleetBoostConfig, heaviness dict / None = None) PlannedTask / None
+class AllocationCostEstimationService
+AllocationCostEstimationService : + is_enabled() bool
+AllocationCostEstimationService : + base_seconds_per_frame_at_anchor(heaviness dictstr, Any) float
+class AllocationPlanningService
+AllocationPlanningService : + plan_initial(tier str / None = None, frame_start int, frame_end int, frame_step int, total_frames int, resources AvailableResources, engine str / None = None, heaviness dict / None = None) listPlannedTask
+AllocationPlanningService : + plan_retry(tier str / None = None, chunk_request AllocationChunkRequest, resources AvailableResources, heaviness dict / None = None) PlannedTask / None
+AllocationPlanningService : + cost_for_dry_run(frame_start int, frame_end int, frame_step int, total_frames int, resources AvailableResources, engine str / None = None, heaviness dict / None = None, priority int = 1) GroupCostEstimate
+AllocationPlanningService : + cost_for_committed_jobs(rows listdictstr, Any, snapshot_usd float / None = None) GroupCostEstimate
+class CostBearingItem
+CostBearingItem : - estimated_cost_usd float
+CostBearingItem : - estimated_seconds float
+AllocationFacade ..> AllocationPlanningService : uses
+AllocationFacade ..> AllocationPendingQueueRepository : uses
+AllocationFacade ..> AllocationDispatchQueueRepository : uses
+AllocationCostEstimationConfigRepository ..> AllocationCostEstimationConfig : returns
+AllocationPlanningService ..> AllocationPlanner : uses
+AllocationPlanningService ..> AllocationCostEstimationService : uses

@@ -1,0 +1,57 @@
+%% Render Group Cost and GPU Fleet Allocation
+classDiagram
+namespace allocation {
+  class AllocationDispatcher
+  class AllocationDispatchQueueRepository
+  class AllocationPendingQueueRepository
+  class AllocationDispatchTickProcessor
+  class AllocationPendingTickProcessor
+  class AllocationFacade
+}
+namespace services_render_groups {
+  class RenderGroupService
+}
+namespace orchestrator {
+  class RenderOrchestrator
+}
+namespace fleets_fleet_availability {
+  class FleetAvailabilitySnapshot
+}
+AllocationDispatcher : - registry FleetRegistry
+AllocationDispatcher : + dispatch_one(task PlannedTask, context DispatchContext, job_id str) DispatchResult
+AllocationDispatchQueueRepository : + enqueue(group_id str, item AllocationQueueItem) None
+AllocationDispatchQueueRepository : + dequeue(group_id str) AllocationQueueItem / None
+AllocationPendingQueueRepository : + enqueue(item AllocationPendingItem) None
+AllocationPendingQueueRepository : + delete_for_group(group_id str) int
+AllocationDispatchTickProcessor : + process(fleet str) - int
+AllocationPendingTickProcessor : + process(snapshot MutableFleetAvailabilitySnapshot) - int
+AllocationFacade : + submit_initial(group_id str, tier str / None, frame_start int, frame_end int, frame_step int, total_frames int, engine str / None, heaviness dict / None, machine_ids liststr / None, dispatch_context DispatchContext) None
+RenderGroupService : + create(payload Any, user dictstr, Any) - dictstr, Any
+RenderGroupService : + confirm_upload(group_id str, payload Any) - dictstr, Any
+RenderOrchestrator : + actual_cost_for_chunk(started_at Any, completed_at Any, price_per_hour Any, status str, priority int = RENDER_PRIORITY_DEFAULT) - tuplefloat / None, float / None
+RenderOrchestrator : + cost_estimate_for_group(group_id str) - GroupCostEstimate
+FleetAvailabilitySnapshot : - vast_available tupleFleetCapability, ...
+FleetAvailabilitySnapshot : - modal_available tupleFleetCapability, ...
+FleetAvailabilitySnapshot : - community_available tupleCommunityMachine, ...
+FleetAvailabilitySnapshot : - serverless_in_flight dictstr, int
+classDef m0 fill:#E0E7FF,stroke:#4f46e5,color:#111
+classDef m1 fill:#DCFCE7,stroke:#16a34a,color:#111
+classDef m2 fill:#FFE4E6,stroke:#e11d48,color:#111
+classDef m3 fill:#FEF3C7,stroke:#d97706,color:#111
+class AllocationDispatcher:::m0
+class AllocationDispatchQueueRepository:::m0
+class AllocationPendingQueueRepository:::m0
+class AllocationDispatchTickProcessor:::m0
+class AllocationPendingTickProcessor:::m0
+class AllocationFacade:::m0
+class RenderGroupService:::m1
+class RenderOrchestrator:::m2
+class FleetAvailabilitySnapshot:::m3
+AllocationDispatcher ..> AllocationDispatchQueueRepository : uses
+AllocationDispatcher ..> AllocationPendingQueueRepository : uses
+AllocationDispatchTickProcessor ..> AllocationDispatchQueueRepository : uses
+AllocationPendingTickProcessor ..> AllocationPendingQueueRepository : uses
+AllocationFacade ..> AllocationPendingQueueRepository : uses
+RenderGroupService ..> AllocationFacade : uses
+RenderOrchestrator ..> AllocationFacade : uses
+AllocationPendingTickProcessor ..> RenderGroupService : uses
