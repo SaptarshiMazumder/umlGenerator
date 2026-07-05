@@ -1,0 +1,738 @@
+<title>umlGenerator — how an LLM draws your codebase</title>
+
+<style>
+  :root {
+    /* dark blueprint — primary */
+    --bg: #0a1826;
+    --bg-2: #0e2233;
+    --bg-3: #0c1d2c;
+    --grid: rgba(122, 183, 224, 0.065);
+    --grid-strong: rgba(122, 183, 224, 0.12);
+    --ink: #e9f2fa;
+    --ink-dim: #94b0c6;
+    --ink-faint: #5f7a8f;
+    --line: rgba(140, 180, 210, 0.20);
+    --line-soft: rgba(140, 180, 210, 0.11);
+    --cyan: #4fc4e8;          /* structure / data */
+    --cyan-soft: rgba(79, 196, 232, 0.13);
+    --amber: #f2a94e;         /* the agent / LLM */
+    --amber-soft: rgba(242, 169, 78, 0.14);
+    --good: #57c98a;
+    --danger: #ef6a6a;
+    --shadow: 0 24px 60px -30px rgba(0,0,0,0.75);
+
+    --mono: ui-monospace, "Cascadia Code", "JetBrains Mono", "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
+    --sans: "Segoe UI", system-ui, -apple-system, "Helvetica Neue", Arial, sans-serif;
+  }
+
+  @media (prefers-color-scheme: light) {
+    :root {
+      --bg: #e7eef3;
+      --bg-2: #f3f7fa;
+      --bg-3: #eaf1f6;
+      --grid: rgba(20, 70, 110, 0.055);
+      --grid-strong: rgba(20, 70, 110, 0.11);
+      --ink: #12293b;
+      --ink-dim: #4b6478;
+      --ink-faint: #7f97a8;
+      --line: rgba(20, 70, 110, 0.22);
+      --line-soft: rgba(20, 70, 110, 0.12);
+      --cyan: #0f7fa6;
+      --cyan-soft: rgba(15, 127, 166, 0.11);
+      --amber: #bf6f16;
+      --amber-soft: rgba(191, 111, 22, 0.12);
+      --good: #1f9e63;
+      --danger: #c9463f;
+      --shadow: 0 24px 60px -34px rgba(20,50,80,0.35);
+    }
+  }
+
+  /* explicit toggle wins in both directions */
+  :root[data-theme="light"] {
+    --bg: #e7eef3; --bg-2: #f3f7fa; --bg-3: #eaf1f6;
+    --grid: rgba(20,70,110,0.055); --grid-strong: rgba(20,70,110,0.11);
+    --ink: #12293b; --ink-dim: #4b6478; --ink-faint: #7f97a8;
+    --line: rgba(20,70,110,0.22); --line-soft: rgba(20,70,110,0.12);
+    --cyan: #0f7fa6; --cyan-soft: rgba(15,127,166,0.11);
+    --amber: #bf6f16; --amber-soft: rgba(191,111,22,0.12);
+    --good: #1f9e63; --danger: #c9463f;
+    --shadow: 0 24px 60px -34px rgba(20,50,80,0.35);
+  }
+  :root[data-theme="dark"] {
+    --bg: #0a1826; --bg-2: #0e2233; --bg-3: #0c1d2c;
+    --grid: rgba(122,183,224,0.065); --grid-strong: rgba(122,183,224,0.12);
+    --ink: #e9f2fa; --ink-dim: #94b0c6; --ink-faint: #5f7a8f;
+    --line: rgba(140,180,210,0.20); --line-soft: rgba(140,180,210,0.11);
+    --cyan: #4fc4e8; --cyan-soft: rgba(79,196,232,0.13);
+    --amber: #f2a94e; --amber-soft: rgba(242,169,78,0.14);
+    --good: #57c98a; --danger: #ef6a6a;
+    --shadow: 0 24px 60px -30px rgba(0,0,0,0.75);
+  }
+
+  * { box-sizing: border-box; }
+
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--ink);
+    font-family: var(--mono);
+    -webkit-font-smoothing: antialiased;
+    overflow: hidden;
+  }
+
+  /* blueprint grid ground */
+  .deck {
+    position: fixed;
+    inset: 0;
+    background-color: var(--bg);
+    background-image:
+      linear-gradient(var(--grid) 1px, transparent 1px),
+      linear-gradient(90deg, var(--grid) 1px, transparent 1px),
+      linear-gradient(var(--grid-strong) 1px, transparent 1px),
+      linear-gradient(90deg, var(--grid-strong) 1px, transparent 1px);
+    background-size: 28px 28px, 28px 28px, 140px 140px, 140px 140px;
+    background-position: -1px -1px, -1px -1px, -1px -1px, -1px -1px;
+  }
+  .deck::after {
+    content: "";
+    position: fixed;
+    inset: 0;
+    pointer-events: none;
+    background: radial-gradient(120% 100% at 50% 0%, transparent 55%, color-mix(in srgb, var(--bg) 82%, black) 100%);
+  }
+
+  /* ---------- chrome ---------- */
+  .chrome {
+    position: fixed;
+    inset: 0;
+    pointer-events: none;
+    z-index: 30;
+    padding: clamp(14px, 2.4vw, 30px);
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+  }
+  .chrome-row { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; }
+  .brand {
+    font-size: 12px; letter-spacing: 0.18em; text-transform: uppercase;
+    color: var(--ink-dim);
+  }
+  .brand b { color: var(--cyan); font-weight: 600; }
+  .meta { text-align: right; font-size: 11px; letter-spacing: 0.14em; color: var(--ink-faint); text-transform: uppercase; }
+
+  .counter { font-variant-numeric: tabular-nums; color: var(--ink-dim); }
+  .counter .cur { color: var(--ink); }
+
+  .nav { pointer-events: auto; display: flex; align-items: center; gap: 14px; }
+  .dots { display: flex; gap: 7px; }
+  .dot {
+    width: 9px; height: 9px; border: 1px solid var(--line); background: transparent;
+    padding: 0; cursor: pointer; border-radius: 0; transform: rotate(45deg);
+    transition: background .2s, border-color .2s, transform .2s;
+  }
+  .dot:hover { border-color: var(--cyan); }
+  .dot.on { background: var(--cyan); border-color: var(--cyan); transform: rotate(45deg) scale(1.1); }
+  .arrows { display: flex; gap: 8px; }
+  .btn {
+    pointer-events: auto;
+    font-family: var(--mono); font-size: 13px; color: var(--ink);
+    background: var(--bg-2); border: 1px solid var(--line);
+    padding: 8px 12px; cursor: pointer; letter-spacing: 0.05em;
+    transition: border-color .2s, color .2s, background .2s;
+  }
+  .btn:hover { border-color: var(--cyan); color: var(--cyan); }
+  .btn:focus-visible { outline: 2px solid var(--amber); outline-offset: 2px; }
+  .theme-toggle { pointer-events: auto; }
+
+  .progress {
+    position: fixed; left: 0; bottom: 0; height: 2px; z-index: 31;
+    background: linear-gradient(90deg, var(--cyan), var(--amber));
+    width: 0%; transition: width .5s cubic-bezier(.4,0,.2,1);
+  }
+
+  /* ---------- slides ---------- */
+  .slide {
+    position: absolute; inset: 0; z-index: 10;
+    display: flex; flex-direction: column;
+    overflow: auto;
+    padding: clamp(56px, 8vh, 96px) clamp(20px, 6vw, 90px);
+    opacity: 0; visibility: hidden;
+    transform: translateY(10px);
+    transition: opacity .5s ease, transform .5s ease, visibility .5s;
+  }
+  .slide.active { opacity: 1; visibility: visible; transform: none; z-index: 11; }
+  .slide.leaving { transform: translateY(-10px); }
+  .inner { margin: auto; width: 100%; max-width: 1060px; }
+
+  .eyebrow {
+    display: inline-flex; align-items: center; gap: 10px;
+    font-size: 12px; letter-spacing: 0.22em; text-transform: uppercase;
+    color: var(--amber);
+    margin-bottom: 22px;
+  }
+  .eyebrow::before {
+    content: ""; width: 26px; height: 1px; background: var(--amber); display: inline-block;
+  }
+  .eyebrow.cyan { color: var(--cyan); }
+  .eyebrow.cyan::before { background: var(--cyan); }
+
+  .stage-no {
+    display: inline-grid; place-items: center;
+    width: 40px; height: 40px; margin-right: 4px;
+    border: 1px solid var(--cyan); color: var(--cyan);
+    font-size: 15px; font-weight: 600;
+    transform: rotate(45deg);
+  }
+  .stage-no span { transform: rotate(-45deg); }
+
+  h1, h2 {
+    font-family: var(--sans);
+    font-weight: 800; letter-spacing: -0.02em; line-height: 1.04;
+    text-wrap: balance; margin: 0;
+    color: var(--ink);
+  }
+  h1 { font-size: clamp(34px, 6vw, 68px); }
+  h2 { font-size: clamp(26px, 4.4vw, 46px); }
+  .lede {
+    margin-top: 20px; max-width: 60ch;
+    font-size: clamp(14px, 1.5vw, 18px); line-height: 1.65; color: var(--ink-dim);
+  }
+  .lede b { color: var(--ink); font-weight: 500; }
+  .accent-c { color: var(--cyan); }
+  .accent-a { color: var(--amber); }
+
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: clamp(18px, 3vw, 42px); align-items: center; }
+  @media (max-width: 820px) { .grid2 { grid-template-columns: 1fr; } }
+
+  /* cards */
+  .card {
+    background: var(--bg-2); border: 1px solid var(--line);
+    padding: 20px 22px; box-shadow: var(--shadow);
+  }
+  .card .k {
+    font-size: 11px; letter-spacing: 0.16em; text-transform: uppercase; color: var(--ink-faint);
+    margin-bottom: 10px;
+  }
+  .stat-row { display: flex; flex-wrap: wrap; gap: 14px; margin-top: 30px; }
+  .stat {
+    background: var(--bg-2); border: 1px solid var(--line-soft);
+    border-left: 2px solid var(--cyan);
+    padding: 14px 18px; min-width: 150px; flex: 1;
+  }
+  .stat .n { font-size: clamp(22px, 3vw, 30px); font-weight: 700; color: var(--ink); font-variant-numeric: tabular-nums; }
+  .stat .l { font-size: 11.5px; letter-spacing: 0.1em; text-transform: uppercase; color: var(--ink-dim); margin-top: 6px; }
+  .stat.amber { border-left-color: var(--amber); }
+
+  ul.points { list-style: none; padding: 0; margin: 26px 0 0; display: flex; flex-direction: column; gap: 16px; }
+  ul.points li { position: relative; padding-left: 26px; font-size: clamp(13.5px, 1.5vw, 16.5px); line-height: 1.55; color: var(--ink-dim); max-width: 62ch; }
+  ul.points li b { color: var(--ink); font-weight: 600; }
+  ul.points li::before {
+    content: ""; position: absolute; left: 0; top: 0.5em;
+    width: 8px; height: 8px; background: var(--cyan); transform: rotate(45deg);
+  }
+  ul.points li.a::before { background: var(--amber); }
+
+  /* code */
+  pre.code {
+    margin: 0; background: var(--bg-3); border: 1px solid var(--line);
+    padding: 18px 20px; overflow-x: auto;
+    font-size: clamp(11.5px, 1.25vw, 14px); line-height: 1.65;
+    box-shadow: var(--shadow);
+  }
+  pre.code .cap {
+    display: block; font-size: 10.5px; letter-spacing: 0.16em; text-transform: uppercase;
+    color: var(--ink-faint); margin-bottom: 12px; border-bottom: 1px solid var(--line-soft); padding-bottom: 8px;
+  }
+  .tk { color: var(--cyan); }        /* key */
+  .ts { color: var(--amber); }       /* string */
+  .tp { color: var(--ink-faint); }   /* punctuation */
+  .tc { color: var(--ink-faint); font-style: italic; }  /* comment */
+  .tw { color: var(--ink); }         /* plain */
+
+  /* ---------- pipeline diagram ---------- */
+  .pipe { display: flex; align-items: stretch; gap: 0; margin-top: 40px; flex-wrap: wrap; }
+  .pnode {
+    flex: 1; min-width: 150px; background: var(--bg-2); border: 1px solid var(--line);
+    padding: 18px 16px; position: relative;
+  }
+  .pnode .pn-k { font-size: 10.5px; letter-spacing: 0.14em; text-transform: uppercase; color: var(--ink-faint); }
+  .pnode .pn-t { font-family: var(--sans); font-weight: 700; font-size: 17px; margin-top: 8px; color: var(--ink); }
+  .pnode .pn-d { font-size: 12px; color: var(--ink-dim); margin-top: 8px; line-height: 1.45; }
+  .pnode.focus { border-color: var(--amber); box-shadow: 0 0 0 1px var(--amber), var(--shadow); }
+  .pnode.focus .pn-k { color: var(--amber); }
+  .parrow { align-self: center; color: var(--ink-faint); padding: 0 10px; font-size: 20px; }
+  @media (max-width: 820px) { .parrow { transform: rotate(90deg); padding: 8px 0; align-self: center; } .pipe { flex-direction: column; } }
+
+  /* ---------- loop diagram ---------- */
+  .loop {
+    margin-top: 10px;
+    display: grid;
+    grid-template-columns: 1fr auto 1fr;
+    grid-template-rows: auto auto auto;
+    align-items: center; gap: 14px 10px;
+  }
+  .lnode {
+    background: var(--bg-2); border: 1px solid var(--line);
+    padding: 14px 16px; transition: border-color .3s, box-shadow .3s, background .3s;
+  }
+  .lnode .ln-k { font-size: 10px; letter-spacing: 0.14em; text-transform: uppercase; color: var(--ink-faint); margin-bottom: 6px; }
+  .lnode .ln-t { font-size: 13.5px; color: var(--ink); line-height: 1.4; }
+  .lnode.agent { border-left: 2px solid var(--amber); }
+  .lnode.sys { border-left: 2px solid var(--cyan); }
+  .lnode.lit {
+    border-color: var(--cyan); box-shadow: 0 0 0 1px var(--cyan), 0 0 34px -6px var(--cyan-soft);
+    background: color-mix(in srgb, var(--bg-2) 82%, var(--cyan) 8%);
+  }
+  .lnode.agent.lit { border-color: var(--amber); box-shadow: 0 0 0 1px var(--amber), 0 0 34px -6px var(--amber-soft); }
+  .lconn { text-align: center; color: var(--ink-faint); font-size: 12px; letter-spacing: 0.1em; }
+  .lconn .arr { color: var(--cyan); font-size: 18px; }
+  .branch { display: flex; flex-direction: column; gap: 10px; }
+  .outcome {
+    display: flex; gap: 12px; margin-top: 26px; flex-wrap: wrap;
+  }
+  .oc { flex: 1; min-width: 190px; border: 1px solid var(--line); background: var(--bg-2); padding: 14px 16px; border-top: 2px solid var(--line); }
+  .oc .oc-k { font-family: var(--mono); font-size: 12px; color: var(--cyan); margin-bottom: 6px; }
+  .oc .oc-d { font-size: 12.5px; color: var(--ink-dim); line-height: 1.5; }
+  .oc.answer { border-top-color: var(--good); } .oc.answer .oc-k { color: var(--good); }
+  .oc.repair { border-top-color: var(--danger); } .oc.repair .oc-k { color: var(--danger); }
+  .oc.request { border-top-color: var(--amber); } .oc.request .oc-k { color: var(--amber); }
+
+  .kbd {
+    display:inline-block; font-size:11px; padding:2px 7px; border:1px solid var(--line);
+    color:var(--ink-dim); background:var(--bg-2); border-radius:3px; letter-spacing:0.06em;
+  }
+
+  .foot-note { margin-top: 30px; font-size: 12px; color: var(--ink-faint); letter-spacing: 0.04em; }
+
+  /* hero blueprint */
+  .hero-svg { max-width: 100%; margin-top: 38px; height: auto; }
+  .hero-svg .bp-struct { stroke: var(--cyan); }
+  .hero-svg .bp-agent { stroke: var(--amber); }
+  .hero-svg .arrowhead { fill: var(--amber); stroke: none; }
+  .hero-svg .bp-text { fill: var(--ink-dim); font-family: var(--mono); }
+  .hero-svg .bp-text .lbl { fill: var(--amber); }
+  .hero-svg .draw {
+    stroke-dasharray: 620; stroke-dashoffset: 620;
+    animation: draw 1.5s ease forwards;
+  }
+  .hero-svg .draw:nth-child(2) { animation-delay: .25s; }
+  .hero-svg .draw:nth-child(3) { animation-delay: .45s; }
+  .hero-svg .draw:nth-child(4) { animation-delay: .65s; }
+  .hero-svg .bp-agent .draw { animation-delay: .9s; }
+  .hero-svg .arrowhead { animation-delay: 1.25s; }
+  @keyframes draw { to { stroke-dashoffset: 0; } }
+  @media (prefers-reduced-motion: reduce) {
+    .hero-svg .draw { animation: none; stroke-dashoffset: 0; }
+  }
+
+  .tick { position: absolute; width: 14px; height: 14px; border: 1px solid var(--line); }
+  .tick.tl { top: 18px; left: 18px; border-right: 0; border-bottom: 0; }
+  .tick.tr { top: 18px; right: 18px; border-left: 0; border-bottom: 0; }
+  .tick.bl { bottom: 18px; left: 18px; border-right: 0; border-top: 0; }
+  .tick.br { bottom: 18px; right: 18px; border-left: 0; border-top: 0; }
+
+  .hint { position: fixed; bottom: 14px; left: 50%; transform: translateX(-50%); z-index: 32;
+    font-size: 11px; color: var(--ink-faint); letter-spacing: 0.12em; text-transform: uppercase; pointer-events: none; }
+
+  @media (prefers-reduced-motion: reduce) {
+    .slide { transition: opacity .01s; transform: none; }
+    .lnode { transition: none; }
+  }
+
+  @media (max-width: 560px) {
+    .brand .full { display: none; }
+    .hint { display: none; }
+    .stat { min-width: 120px; }
+  }
+</style>
+
+<div class="deck" id="deck">
+  <span class="tick tl"></span><span class="tick tr"></span>
+  <span class="tick bl"></span><span class="tick br"></span>
+
+  <!-- 1 · TITLE -->
+  <section class="slide" data-title="Cover">
+    <div class="inner">
+      <div class="eyebrow cyan">CLI · TypeScript · Agentic&nbsp;LLM</div>
+      <h1>Drawing a codebase<br>with an LLM.</h1>
+      <p class="lede">
+        <b>umlGenerator</b> turns a repository into a UML class diagram — not by pasting code
+        into a prompt, but by driving the model the way an <span class="accent-a">AI coding agent</span>
+        drives itself: hand it a <span class="accent-c">map</span>, let it ask for the files it needs, loop.
+      </p>
+
+      <svg class="hero-svg" viewBox="0 0 420 120" width="420" aria-hidden="true">
+        <g class="bp-struct" fill="none" stroke-width="1.4">
+          <rect class="draw" x="10" y="26" width="120" height="68"/>
+          <line class="draw" x1="10" y1="48" x2="130" y2="48"/>
+          <rect class="draw" x="290" y="26" width="120" height="68"/>
+          <line class="draw" x1="290" y1="48" x2="410" y2="48"/>
+        </g>
+        <g class="bp-agent" stroke-width="1.4" fill="none">
+          <line class="draw" x1="130" y1="60" x2="278" y2="60"/>
+          <path class="draw arrowhead" d="M278 60 l-12 -5 l0 10 z"/>
+        </g>
+        <g class="bp-text" font-size="10">
+          <text x="20" y="42">PaymentService</text>
+          <text x="300" y="42">PaymentGateway</text>
+          <text class="lbl" x="188" y="54" text-anchor="middle">uses</text>
+        </g>
+      </svg>
+
+      <p class="foot-note">npx tsx srcV2/app/index.ts --root ./repo --out umls/out.mmd "a class diagram of the payment module"</p>
+    </div>
+  </section>
+
+  <!-- 2 · PROBLEM -->
+  <section class="slide" data-title="The problem">
+    <div class="inner">
+      <div class="eyebrow">The problem</div>
+      <h2>You can't paste a whole repo<br>into one prompt.</h2>
+      <ul class="points">
+        <li><b>Codebases are huge; context windows are finite.</b> A real project is millions of characters — dumping it all in is impossible and wasteful.</li>
+        <li><b>Most files are irrelevant to any one diagram.</b> "The payment module" needs a handful of files, not the entire tree.</li>
+        <li class="a"><b>The fix is the coding-agent trick.</b> Don't send the code — send a <span class="accent-c">map</span>, and let the model <span class="accent-a">pull</span> the few files it actually wants to read.</li>
+      </ul>
+      <p class="lede" style="margin-top:34px;">The same loop that lets Claude Code and Codex work across a repo they can't hold in memory — repurposed to produce one thing: a structured class diagram.</p>
+    </div>
+  </section>
+
+  <!-- 3 · PIPELINE -->
+  <section class="slide" data-title="Pipeline">
+    <div class="inner">
+      <div class="eyebrow cyan">The shape of one run</div>
+      <h2>Four stages, one pass.</h2>
+      <div class="pipe">
+        <div class="pnode">
+          <div class="pn-k">Input</div>
+          <div class="pn-t">Schema</div>
+          <div class="pn-d">A map of the repo: file tree + top-level symbols.</div>
+        </div>
+        <div class="parrow">→</div>
+        <div class="pnode focus">
+          <div class="pn-k">The engine</div>
+          <div class="pn-t">Agentic loop&nbsp;⟳</div>
+          <div class="pn-d">Model requests files, reads them, repeats — until it answers.</div>
+        </div>
+        <div class="parrow">→</div>
+        <div class="pnode">
+          <div class="pn-k">Model output</div>
+          <div class="pn-t">DiagramModel</div>
+          <div class="pn-d">Structured JSON: nodes + relationships. Never diagram syntax.</div>
+        </div>
+        <div class="parrow">→</div>
+        <div class="pnode">
+          <div class="pn-k">Render</div>
+          <div class="pn-t">Mermaid .mmd</div>
+          <div class="pn-d">Deterministic, colored, always parses.</div>
+        </div>
+      </div>
+      <p class="foot-note">The LLM only appears in the middle two stages. The map and the drawing are plain, testable code — no model in the loop.</p>
+    </div>
+  </section>
+
+  <!-- 4 · STAGE 1 SCHEMA -->
+  <section class="slide" data-title="Stage 1 — Schema">
+    <div class="inner">
+      <div class="eyebrow cyan"><span class="stage-no"><span>1</span></span>&nbsp;Stage&nbsp;one · the map</div>
+      <div class="grid2">
+        <div>
+          <h2>Build a map,<br>not a dump.</h2>
+          <ul class="points">
+            <li><b><code>git ls-files</code></b> lists the repo (respecting <code>.gitignore</code>) — up to 5,000 files.</li>
+            <li>For each <code>.ts/.js</code> file, the <b>TypeScript compiler API</b> extracts only the <span class="accent-c">top-level symbols</span> — classes, interfaces, functions, types, enums.</li>
+            <li class="a">Paths are mandatory; symbols are best-effort within a budget. If the map itself is too big → <span class="accent-a">SchemaTooLargeError</span>. It <b>never truncates</b> — it fails loud.</li>
+          </ul>
+        </div>
+        <div>
+          <pre class="code"><span class="cap">schema (excerpt)</span><span class="tc"># PaymentService lives here — but we send</span>
+<span class="tc"># its shape, not its 800 lines of code.</span>
+
+<span class="tk">payments/paymentService.ts</span> <span class="tp">(6.1kb)</span>
+  <span class="tw">class</span> PaymentService
+  <span class="tw">interface</span> PaymentGateway
+  <span class="tw">function</span> normalizeAmount
+<span class="tk">payments/stripeGateway.ts</span> <span class="tp">(3.4kb)</span>
+  <span class="tw">class</span> StripeGateway
+<span class="tk">orders/order.ts</span> <span class="tp">(2.0kb)</span>
+  <span class="tw">class</span> Order  <span class="tw">enum</span> OrderState</pre>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 5 · STAGE 2 LOOP (animated centerpiece) -->
+  <section class="slide" data-title="Stage 2 — The loop" data-anim="loop">
+    <div class="inner">
+      <div class="eyebrow"><span class="stage-no" style="border-color:var(--amber); color:var(--amber)"><span>2</span></span>&nbsp;Stage&nbsp;two · the engine</div>
+      <h2>The agentic loop.</h2>
+      <p class="lede" style="margin-bottom:6px;">Every turn is the same four moves. The orchestrator holds the transcript; the model holds the decisions.</p>
+
+      <div class="loop">
+        <div class="lnode sys" data-step="0">
+          <div class="ln-k">Orchestrator</div>
+          <div class="ln-t">Ask the model — send system prompt + transcript so far.</div>
+        </div>
+        <div class="lconn"><span class="arr">→</span></div>
+        <div class="lnode agent" data-step="1">
+          <div class="ln-k">Model</div>
+          <div class="ln-t">Reply with <b>exactly one JSON object</b>. Nothing else.</div>
+        </div>
+
+        <div class="lconn" style="grid-column:1 / -1;">
+          <span style="color:var(--amber)">↑ feed files back &amp; loop</span> &nbsp;·&nbsp; <span class="arr">↓</span>
+        </div>
+
+        <div class="lnode agent" data-step="3">
+          <div class="ln-k">FileFetcher</div>
+          <div class="ln-t"><b>request_files</b> → read them (dedup + budget) → append to transcript.</div>
+        </div>
+        <div class="lconn"><span class="arr">←</span></div>
+        <div class="lnode sys" data-step="2">
+          <div class="ln-k">ReplyParser</div>
+          <div class="ln-t">Extract the JSON, validate with <b>zod</b>, dispatch on <code>action</code>.</div>
+        </div>
+      </div>
+
+      <div class="outcome">
+        <div class="oc request"><div class="oc-k">action: request_files</div><div class="oc-d">Fetch the files, feed them back, go around again.</div></div>
+        <div class="oc answer"><div class="oc-k">action: answer</div><div class="oc-d">The DiagramModel arrived — leave the loop.</div></div>
+        <div class="oc repair"><div class="oc-k">unparseable</div><div class="oc-d">Send a repair note. Three strikes in a row → abort.</div></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 6 · CONTRACT -->
+  <section class="slide" data-title="The contract">
+    <div class="inner">
+      <div class="eyebrow">The contract</div>
+      <h2>The model may say exactly<br>two things.</h2>
+      <p class="lede" style="margin-bottom:26px;">One JSON object per turn — no prose, no markdown fences. Temperature <b>0</b>, so the same repo gives the same diagram.</p>
+      <div class="grid2" style="align-items:stretch;">
+        <pre class="code"><span class="cap">① ask for files</span><span class="tp">{</span>
+  <span class="tk">"action"</span><span class="tp">:</span> <span class="ts">"request_files"</span><span class="tp">,</span>
+  <span class="tk">"reasoning"</span><span class="tp">:</span> <span class="ts">"need the gateway impl"</span><span class="tp">,</span>
+  <span class="tk">"files"</span><span class="tp">:</span> <span class="tp">[</span><span class="ts">"payments/stripeGateway.ts"</span><span class="tp">]</span>
+<span class="tp">}</span>
+<span class="tc"># ≤ 10 files/turn · only paths in the schema</span></pre>
+        <pre class="code"><span class="cap">② emit the diagram</span><span class="tp">{</span>
+  <span class="tk">"action"</span><span class="tp">:</span> <span class="ts">"answer"</span><span class="tp">,</span>
+  <span class="tk">"diagram"</span><span class="tp">:</span> <span class="tp">{</span>
+    <span class="tk">"nodes"</span><span class="tp">:</span> <span class="tp">[{</span> <span class="tk">"name"</span><span class="tp">:</span><span class="ts">"PaymentService"</span><span class="tp">,</span>
+      <span class="tk">"module"</span><span class="tp">:</span><span class="ts">"payments"</span><span class="tp">,</span> <span class="tk">"kind"</span><span class="tp">:</span><span class="ts">"class"</span><span class="tp">,</span>
+      <span class="tk">"methods"</span><span class="tp">:</span><span class="tp">[</span><span class="ts">"+ charge(o: Order): Receipt"</span><span class="tp">]</span> <span class="tp">}],</span>
+    <span class="tk">"relationships"</span><span class="tp">:</span> <span class="tp">[{</span> <span class="tk">"from"</span><span class="tp">:</span><span class="ts">"PaymentService"</span><span class="tp">,</span>
+      <span class="tk">"to"</span><span class="tp">:</span><span class="ts">"PaymentGateway"</span><span class="tp">,</span> <span class="tk">"kind"</span><span class="tp">:</span><span class="ts">"dependency"</span> <span class="tp">}]</span>
+  <span class="tp">}</span>
+<span class="tp">}</span></pre>
+      </div>
+      <p class="foot-note">A brace-matching scanner pulls the first balanced <code>{…}</code> out of the reply, then <code>JSON.parse</code>, then a zod discriminated union on <code>action</code> decides which shape it is.</p>
+    </div>
+  </section>
+
+  <!-- 7 · GUARDRAILS -->
+  <section class="slide" data-title="Guardrails">
+    <div class="inner">
+      <div class="eyebrow cyan">What keeps the loop honest</div>
+      <h2>Bounded, deduped,<br>and hard to derail.</h2>
+      <p class="lede">The model drives, but every knob has a ceiling — so a confused or looping model can't run forever or re-read the same files.</p>
+      <div class="stat-row">
+        <div class="stat amber"><div class="n">≤ 10</div><div class="l">files / turn</div></div>
+        <div class="stat"><div class="n">≤ 12</div><div class="l">iterations / run</div></div>
+        <div class="stat"><div class="n">150k</div><div class="l">char context budget</div></div>
+        <div class="stat amber"><div class="n">3</div><div class="l">bad replies → abort</div></div>
+      </div>
+      <ul class="points" style="margin-top:30px;">
+        <li><b>A ContextBudget dedups.</b> Already-loaded files come back as <span class="accent-c">"duplicate"</span>, over-budget ones as <span class="accent-c">"failed"</span> — and the model is told, so it adjusts.</li>
+        <li class="a"><b>Hallucinated paths fail gracefully.</b> A file that doesn't exist is reported back, not fatal — the model tries a real one next turn.</li>
+      </ul>
+    </div>
+  </section>
+
+  <!-- 8 · REASON vs DRAW -->
+  <section class="slide" data-title="Model vs code">
+    <div class="inner">
+      <div class="eyebrow">The key split</div>
+      <h2>The model reasons.<br>The code draws.</h2>
+      <div class="grid2">
+        <div>
+          <ul class="points">
+            <li class="a"><b>The LLM only ever outputs a <span class="accent-a">model</span></b> — nodes and relationships — never Mermaid syntax. It does architecture, not typography.</li>
+            <li><b>zod validates at the boundary.</b> A malformed diagram is caught before it reaches the renderer.</li>
+            <li><b>The renderer is pure, deterministic code.</b> No model, no randomness — the same JSON always yields the same <code>.mmd</code>.</li>
+          </ul>
+        </div>
+        <div class="card">
+          <div class="k">Why it matters</div>
+          <p class="lede" style="margin:0;">Asking a model to emit valid diagram syntax is fragile — one stray <code>:</code> or unbalanced <code>~</code> breaks the render. Instead it emits <b>data</b>, and the renderer <span class="accent-c">sanitizes</span> every identifier, member, and label so the output <b>always parses</b>.</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 9 · STAGE 3 RENDER + PROVIDER SEAM -->
+  <section class="slide" data-title="Stage 3 — Render">
+    <div class="inner">
+      <div class="eyebrow cyan"><span class="stage-no"><span>3</span></span>&nbsp;Stage&nbsp;three · the drawing &amp; the seam</div>
+      <div class="grid2">
+        <div>
+          <h2>Render &amp; providers.</h2>
+          <ul class="points">
+            <li><b>Modules become colored boxes.</b> Each node's <code>module</code> maps to a Mermaid <code>namespace</code> + a color from an 8-hue palette.</li>
+            <li class="a"><b>One interface, two providers.</b> <code>LlmClient.ask()</code> is the seam — <span class="accent-a">Bedrock</span> (Converse) or <span class="accent-a">OpenAI</span> (Chat Completions), swapped in <b>one line</b>.</li>
+            <li>The orchestrator, parser, and renderer never know which model answered.</li>
+          </ul>
+        </div>
+        <div>
+          <pre class="code"><span class="cap">mermaidRenderer output</span><span class="tw">classDiagram</span>
+<span class="tw">namespace</span> payments <span class="tp">{</span>
+  <span class="tw">class</span> PaymentService <span class="tp">{</span>
+    <span class="tp">+</span>charge(o Order) Receipt
+  <span class="tp">}</span>
+<span class="tp">}</span>
+PaymentService <span class="tp">..></span> PaymentGateway <span class="tp">:</span> <span class="ts">uses</span>
+<span class="tw">classDef</span> m0 <span class="tk">fill</span><span class="tp">:</span><span class="ts">#4fc4e8</span>
+<span class="tw">class</span> PaymentService<span class="tp">:::</span>m0</pre>
+          <p class="foot-note" style="margin-top:16px;">Mermaid can color nodes but not edges — a verified constraint the design lives with.</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 10 · RECAP -->
+  <section class="slide" data-title="Recap">
+    <div class="inner">
+      <div class="eyebrow">Recap</div>
+      <h2>Three ideas, end&nbsp;to&nbsp;end.</h2>
+      <ul class="points" style="margin-top:32px; gap:20px;">
+        <li><b>Map, don't dump.</b> A schema of paths + symbols lets a model reason about a repo far bigger than any context window.</li>
+        <li class="a"><b>Let the model pull.</b> An agentic loop — request files, read, repeat — gathers exactly what's needed, bounded by hard limits.</li>
+        <li><b>Split reasoning from rendering.</b> The model emits validated JSON; deterministic code turns it into a diagram that always parses.</li>
+      </ul>
+      <p class="lede" style="margin-top:34px;">
+        <span class="accent-c">Schema</span> → <span class="accent-a">loop</span> → <span class="accent-c">DiagramModel</span> → Mermaid.
+        The same pattern behind AI coding agents, aimed at a single, deterministic artifact.
+      </p>
+    </div>
+  </section>
+
+</div>
+
+<div class="chrome">
+  <div class="chrome-row">
+    <div class="brand"><b>umlGenerator</b> <span class="full">&nbsp;/ how an LLM draws your codebase</span></div>
+    <div class="meta">
+      <div class="counter"><span class="cur" id="cur">01</span> / <span id="tot">10</span></div>
+    </div>
+  </div>
+  <div class="chrome-row" style="align-items:center;">
+    <div class="nav">
+      <button class="btn theme-toggle" id="themeBtn" aria-label="Toggle light or dark theme">◐ theme</button>
+    </div>
+    <div class="nav">
+      <div class="dots" id="dots"></div>
+      <div class="arrows">
+        <button class="btn" id="prev" aria-label="Previous slide">←</button>
+        <button class="btn" id="next" aria-label="Next slide">→</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="progress" id="prog"></div>
+<div class="hint">← → or click to navigate &nbsp;·&nbsp; press <span class="kbd">T</span> for theme</div>
+
+<script>
+  (function () {
+    var slides = Array.prototype.slice.call(document.querySelectorAll('.slide'));
+    var dotsWrap = document.getElementById('dots');
+    var cur = document.getElementById('cur');
+    var prog = document.getElementById('prog');
+    var reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    var i = 0, loopTimer = null;
+
+    document.getElementById('tot').textContent = String(slides.length).padStart(2, '0');
+
+    slides.forEach(function (s, idx) {
+      var d = document.createElement('button');
+      d.className = 'dot';
+      d.setAttribute('aria-label', 'Go to slide ' + (idx + 1) + ' — ' + (s.dataset.title || ''));
+      d.addEventListener('click', function () { go(idx); });
+      dotsWrap.appendChild(d);
+    });
+    var dots = Array.prototype.slice.call(dotsWrap.children);
+
+    function stopLoop() {
+      if (loopTimer) { clearInterval(loopTimer); loopTimer = null; }
+      document.querySelectorAll('.lnode.lit').forEach(function (n) { n.classList.remove('lit'); });
+    }
+
+    function startLoop(slide) {
+      if (reduce) { return; }
+      var nodes = slide.querySelectorAll('.lnode');
+      var order = [0, 1, 2, 3];
+      var p = 0;
+      function tick() {
+        nodes.forEach(function (n) { n.classList.remove('lit'); });
+        var target = slide.querySelector('.lnode[data-step="' + order[p] + '"]');
+        if (target) { target.classList.add('lit'); }
+        p = (p + 1) % order.length;
+      }
+      tick();
+      loopTimer = setInterval(tick, 1250);
+    }
+
+    function go(n) {
+      if (n < 0) { n = 0; }
+      if (n > slides.length - 1) { n = slides.length - 1; }
+      if (n === i) { return; }
+      stopLoop();
+      var prevSlide = slides[i];
+      prevSlide.classList.add('leaving');
+      prevSlide.classList.remove('active');
+      window.setTimeout(function () { prevSlide.classList.remove('leaving'); }, 500);
+
+      i = n;
+      var s = slides[i];
+      s.classList.add('active');
+      dots.forEach(function (d, idx) { d.classList.toggle('on', idx === i); });
+      cur.textContent = String(i + 1).padStart(2, '0');
+      prog.style.width = ((i) / (slides.length - 1) * 100) + '%';
+      if (s.dataset.anim === 'loop') { startLoop(s); }
+    }
+
+    // init
+    slides[0].classList.add('active');
+    dots[0].classList.add('on');
+    prog.style.width = '0%';
+
+    document.getElementById('next').addEventListener('click', function () { go(i + 1); });
+    document.getElementById('prev').addEventListener('click', function () { go(i - 1); });
+
+    document.addEventListener('keydown', function (e) {
+      if (e.key === 'ArrowRight' || e.key === 'PageDown' || e.key === ' ') { e.preventDefault(); go(i + 1); }
+      else if (e.key === 'ArrowLeft' || e.key === 'PageUp') { e.preventDefault(); go(i - 1); }
+      else if (e.key === 'Home') { go(0); }
+      else if (e.key === 'End') { go(slides.length - 1); }
+      else if (e.key === 't' || e.key === 'T') { toggleTheme(); }
+    });
+
+    // click anywhere (not on controls) advances
+    document.getElementById('deck').addEventListener('click', function (e) {
+      if (e.target.closest('.btn') || e.target.closest('.dot')) { return; }
+      go(i + 1);
+    });
+
+    // theme
+    function currentTheme() {
+      var set = document.documentElement.getAttribute('data-theme');
+      if (set) { return set; }
+      return window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+    }
+    function toggleTheme() {
+      var next = currentTheme() === 'dark' ? 'light' : 'dark';
+      document.documentElement.setAttribute('data-theme', next);
+    }
+    document.getElementById('themeBtn').addEventListener('click', toggleTheme);
+  })();
+</script>
